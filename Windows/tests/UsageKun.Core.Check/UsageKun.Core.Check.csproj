@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net8.0 so the check runs on any dev machine, mirroring the
+    <!-- Plain net10.0 so the check runs on any dev machine, mirroring the
          macOS UsageKunCoreCheck executable (used instead of a test framework). -->
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>UsageKun.Core.Check</RootNamespace>

@@ -14,7 +14,7 @@ The app should help a user quickly answer:
 
 ## Engineering Guidelines
 
-- Keep each app native: SwiftPM / AppKit / SwiftUI on macOS; .NET 8 / WPF on Windows.
+- Keep each app native: SwiftPM / AppKit / SwiftUI on macOS; .NET 10 / WPF on Windows.
 - Keep credential handling in `UsageKunCore/Security`.
 - Keep provider-specific behavior behind `UsageService` implementations.
 - Do not add telemetry or analytics SDKs.

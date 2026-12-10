@@ -3,9 +3,9 @@
 <#
 Builds the Windows release zip, the counterpart of package_release_zip.sh.
 
-Usage (from the repository root, on Windows with the .NET 8 SDK):
+Usage (from the repository root, on Windows with the .NET 10 SDK):
   pwsh ./Scripts/package_windows.ps1                      # self-contained win-x64
-  pwsh ./Scripts/package_windows.ps1 -FrameworkDependent  # small zip, needs .NET 8 runtime
+  pwsh ./Scripts/package_windows.ps1 -FrameworkDependent  # small zip, needs .NET 10 runtime
 
 Produces UsageKun-Windows-x64.zip for Windows on Intel / AMD in the repository root.
 #>
