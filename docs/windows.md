@@ -1,10 +1,12 @@
 # Windows
 
-usage_kun for Windows is a native .NET 8 / WPF system-tray app with a compact floating usage meter. Supported Windows systems are Windows 10/11 on Intel / AMD PCs (x64) only. Windows ARM, including Windows running on Apple Silicon Macs, is unsupported from v0.4.2 onward. macOS support, including Apple Silicon, is unchanged.
+usage_kun for Windows is a native .NET 10 / WPF system-tray app with a compact floating usage meter. Supported Windows systems are Windows 10/11 on Intel / AMD PCs (x64) only. Windows ARM, including Windows running on Apple Silicon Macs, is unsupported from v0.4.2 onward. macOS support, including Apple Silicon, is unchanged.
 
 ## Download and install
 
-The current Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11). Choose [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip). macOS remains v0.4.4:
+The [.NET 10 LTS Windows x64 preview](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1) is separate from the previous default download. The previous application bundles .NET 8, which is out of support.
+
+The previous stable Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11). Choose [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip). macOS remains v0.4.4:
 
 | Computer | Download |
 | --- | --- |
@@ -80,7 +82,7 @@ Official requests go only to the vendor endpoints. Antigravity's ephemeral crede
 
 ## Current Windows release
 
-Windows **0.4.7** includes the latest source changes described here. App and core assemblies are both 0.4.7. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes the exact Windows build-source snapshot, input hashes, package checksums, and build manifest. [Windows build provenance](windows-build-v0.4.7.json) records the source and packaged executable identity. macOS remains v0.4.4.
+Windows **0.4.7** introduced explicit sync approval. App and core assemblies are both 0.4.7. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes the exact Windows build-source snapshot, input hashes, package checksums, and build manifest. [Windows build provenance](windows-build-v0.4.7.json) records the source and packaged executable identity. macOS remains v0.4.4.
 
 All four **Sync sources** checkboxes start checked for a new configuration: local CLI logs, Claude usage sync, Codex usage sync, and Gemini quota from Antigravity. Those selections are separate from permission to begin reading sources. Review them in Settings, uncheck unwanted sources, then choose **Start sync** to explicitly approve and save the selected sources. **Save** alone only saves preferences. Existing explicit off choices remain off. Existing configurations without an explicit sync approval and unreadable/corrupt configurations require approval; a failed save does not authorize sync.
 
@@ -96,7 +98,7 @@ Start-with-Windows uses the current user's `HKCU\Software\Microsoft\Windows\Curr
 
 ## Build and check
 
-Use the .NET 8 SDK:
+Use the .NET 10 SDK:
 
 ```powershell
 dotnet build Windows/UsageKun.Windows.sln -c Release

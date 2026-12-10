@@ -45,7 +45,9 @@ usage-kun は、Codex、Claude、Gemini（Antigravity）の使用量を作業中
 
 ## ダウンロード
 
-Windows の最新版は [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7)（2026-10-11）です。macOS 版は [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4) のままです。ログイン時の自動起動を設定でき、既存のオフ選択を保持します。Windows v0.4.3 の残量精度修正も維持しています。Windows は Intel / AMD x64、macOS は Apple Silicon に対応し、Windows ARM は未対応です。
+[Windows x64向け .NET 10 LTS プレビュー](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1)を別枠で公開しています。通常のダウンロードは従来版へのリンクです。従来版に同梱の.NET 8はサポートが終了しています。Mac版は変更していません。
+
+Windows の従来の安定版は [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7)（2026-10-11）です。macOS 版は [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4) のままです。ログイン時の自動起動を設定でき、既存のオフ選択を保持します。Windows v0.4.3 の残量精度修正も維持しています。Windows は Intel / AMD x64、macOS は Apple Silicon に対応し、Windows ARM は未対応です。
 
 お使いの環境に合う最新版の ZIP を、下のリンクから直接ダウンロードできます。
 
@@ -95,7 +97,7 @@ usage-kun は、作業画面の邪魔をせずに常に見えることを意識�
 ## 機能
 
 - SwiftPM、AppKit、SwiftUI で作った native macOS メニューバーアプリ
-- .NET 8 / WPF で作った Windows システムトレイアプリ（Intel / AMD、x64）
+- .NET 10 / WPF で作った Windows システムトレイアプリ（Intel / AMD、x64）
 - メニューバーから開く provider card つき compact popover
 - ひと目確認用の固定デスクトップウィジェット
 - Claude Code の使用量バーと、実際の制限期間に合った Codex の表示（週制限のみのプランにも対応）
@@ -111,7 +113,7 @@ usage-kun は、作業画面の邪魔をせずに常に見えることを意識�
 
 - macOS 14 以降、または Windows 10 / 11（Intel / AMD、x64 のみ）
 - macOS の配布 ZIP は Apple Silicon 用です。Intel Mac ではソースからビルドしてください。
-- ソースからビルドする場合のみ、macOS は Swift 6 以降と Xcode Command Line Tools、Windows は .NET 8 SDK が必要です。
+- ソースからビルドする場合のみ、macOS は Swift 6 以降と Xcode Command Line Tools、Windows は .NET 10 SDK が必要です。
 - 公式同期を使う場合は、usage-kun と同じ OS・ユーザーで Claude Code / Codex CLI にサインインしてください。Gemini を使う場合は、その環境で Antigravity IDE を起動し、サインインしたままにしてください。
 
 ## すぐ試す
