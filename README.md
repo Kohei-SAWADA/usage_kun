@@ -9,15 +9,24 @@
 
 Keep remaining quota and reset times in view from your macOS menu bar or Windows x64 tray. Optional Gemini support reads Antigravity IDE quota, not Gemini app usage or API billing.
 
-**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.4/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
+**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
 
 macOS 14+; Windows 10/11 on Intel/AMD x64. Windows ARM is unsupported. The macOS app is ad-hoc signed and not notarized; the Windows app is unsigned.
 
 ## Demo
 
-![Actual usage-kun menu-bar popover, desktop meter, and provider controls on macOS](assets/promo/usage-kun-demo-v2.gif)
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/demo.gif" alt="Sample quotas and display options in the Usage and Settings tabs on macOS" width="336">
+  <br>
+  <em>macOS v0.4.9 · Usage and Settings with fictional data.</em>
+</p>
+
+<details>
+<summary>About the earlier Mac recording</summary>
 
 Edited from real recordings on this Mac: the menu-bar popover's Usage and Settings tabs, desktop-meter readings, and provider display controls. Displayed values can include a local-log estimate, including Claude's empty-log fallback. Antigravity was installed but not running during the check, so Gemini quota fetching is not shown; no IDE launch, sign-in, or token setup was performed. Windows interactions are not shown.
+
+</details>
 
 ## At a glance
 
@@ -47,15 +56,15 @@ This project is not affiliated with, endorsed by, or sponsored by OpenAI, Anthro
 
 ## Downloads
 
-The [.NET 10 LTS Windows x64 preview](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1) is available separately. The default download below remains the previous Windows build; its bundled .NET 8 runtime is out of support. Mac downloads are unchanged.
+The [.NET 10 LTS Windows x64 preview](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1) is available separately. The default download below remains the previous Windows build; its bundled .NET 8 runtime is out of support.
 
-The previous stable Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11), rebuilt from the matching Windows source and checked on Windows. The macOS release remains [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4). Login startup preserves existing off choices. The Windows v0.4.3 quota accuracy fixes remain included. Windows supports Intel / AMD x64 PCs; macOS supports Apple Silicon. Windows ARM remains unsupported.
+The previous stable Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11), rebuilt from the matching Windows source and checked on Windows. The current macOS release is [v0.4.9](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9). Login startup preserves existing off choices. The Windows v0.4.3 quota accuracy fixes remain included. Windows supports Intel / AMD x64 PCs; macOS supports Apple Silicon. Windows ARM remains unsupported.
 
 Choose the current download for your platform:
 
 | Platform | ZIP |
 | --- | --- |
-| macOS (Apple Silicon) | [UsageKun-macOS.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.4/UsageKun-macOS.zip) |
+| macOS (Apple Silicon) | [UsageKun-macOS.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip) |
 | Windows (Intel / AMD, x64) | [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip) |
 
 Windows v0.4.3 keeps expired, stale, invalid, and unavailable quota unknown instead of assuming 100%. Claude local token totals do not establish subscription quota; enable opt-in authenticated usage sync for a reported quota. Codex quota is separate from ordinary ChatGPT chat limits and API billing. [Windows accuracy changes](docs/release-notes-v0.4.3.md).
@@ -64,7 +73,12 @@ For Windows, follow [Install On Windows](#install-on-windows) below. The ZIP inc
 
 Setup: [Windows](#install-on-windows) / [macOS](#install-from-the-release-zip) / [Gemini](#enable-gemini-antigravity).
 
+<details>
+<summary>About the earlier Mac screenshots</summary>
+
 The screenshots below show an earlier macOS version with Codex and Claude. The current version also supports Gemini (Antigravity).
+
+</details>
 
 Windows **0.4.7** introduced explicit sync approval. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes a matching Windows source ZIP, source input hashes, package checksums, and build manifest. See [Windows build provenance](docs/windows-build-v0.4.7.json). Initial checked selections do not authorize reading sources or credentials, or making requests: choose **Start sync** in Settings and save approval first. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release).
 
@@ -73,7 +87,8 @@ Windows **0.4.7** introduced explicit sync approval. The [v0.4.7 release](https:
 usage-kun is designed to stay visible without becoming a dashboard. Click the menu bar icon in the top-right of macOS to open the popover, keep the pinned home meter at the top-left of the desktop, and use Settings to choose which of Codex, Claude, and Gemini (Antigravity) to show.
 
 <p align="center">
-  <img src="assets/screenshots/menu-bar-popover.png" alt="Menu bar popover opened from the top-right macOS icon, showing Codex and Claude Code usage cards with 5-hour and 1-week limits." width="420">
+  <strong>macOS v0.4.9 · Sample screens</strong><br>
+  <img src="assets/screenshots/macos-v0.4.9/usage.png" alt="Popover showing sample Codex and Claude quotas with reset countdowns" width="400">
 </p>
 
 <p align="center">
@@ -81,7 +96,8 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/pinned-desktop-meter.png" alt="Pinned home meter showing Codex and Claude Code usage at the top-left of the macOS desktop." width="420">
+  <img src="assets/screenshots/macos-v0.4.9/single-provider.png" alt="Pinned desktop meter with only Codex enabled" width="312">
+  <img src="assets/screenshots/macos-v0.4.9/desktop.png" alt="Pinned desktop meter showing Codex, Claude Code and Antigravity with sample data" width="312">
 </p>
 
 <p align="center">
@@ -89,11 +105,19 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/settings-providers.png" alt="Settings screen with provider checkboxes for showing only Codex, only Claude, or both." width="420">
+  <img src="assets/screenshots/macos-v0.4.9/providers.png" alt="Settings tab with Codex, Claude and Antigravity checkboxes" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/meter.png" alt="Meter settings for login, pinning, menu numbers, notifications and refresh interval" width="364">
 </p>
 
 <p align="center">
   <em>Settings screen with provider checkboxes for Codex-only, Claude-only, or both-provider display.</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/five-hour.png" alt="Codex 5h heading and one five-hour card" width="352">
+  <img src="assets/screenshots/macos-v0.4.9/weekly.png" alt="Codex 1w heading and one weekly card" width="352">
+  <br>
+  <em>Codex on macOS · A five-hour limit and a weekly limit shown separately.</em>
 </p>
 
 ## Features
@@ -124,10 +148,17 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.4 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4).
+1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
 2. Unzip it and move `UsageKun.app` to `/Applications` (or anywhere you like).
 3. Open `UsageKun.app`.
 4. To use official quotas, sign in to Claude Code or Codex on this Mac, then enable **Claude official usage** or **Codex official usage** under **Settings > Official usage**. For Gemini, see [Enable Gemini (Antigravity)](#enable-gemini-antigravity).
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/first-launch.png" alt="First-launch prompt offering Use official sync or Keep estimates when sign-ins are detected" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/official-usage.png" alt="Sample Official usage settings for Codex and Claude Code" width="364">
+  <br>
+  <em>Mac setup · First-launch choices and the Official usage controls in Settings.</em>
+</p>
 
 ### First Launch: "Apple could not verify UsageKun is free of malware"
 
@@ -191,6 +222,13 @@ See the [Windows guide](docs/windows.md) for more setup details and platform lim
 
 Gemini is off by default. If quota is unavailable, open **Models & Usage** in Antigravity and refresh usage-kun again. Missing values remain unknown; they are not shown as 0% remaining. You do not need to enter Antigravity authentication tokens in usage-kun.
 
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/antigravity.png" alt="Antigravity with sample five-hour and weekly limits and reset times" width="352">
+  <img src="assets/screenshots/macos-v0.4.9/antigravity-unknown.png" alt="Antigravity displaying Unknown with a reminder to check View Usage" width="352">
+  <br>
+  <em>Antigravity on macOS · Sample readings and the Unknown state when both limits are missing.</em>
+</p>
+
 ### Run From Source
 
 Run from source on macOS:
@@ -253,7 +291,7 @@ open UsageKun.app
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.4 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4).
+1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
 2. Quit the old usage-kun app from the menu bar.
 3. Unzip `UsageKun-macOS.zip`.
 4. Replace your old `UsageKun.app` with the new one at the same location, such as `/Applications/UsageKun.app`.
@@ -282,6 +320,13 @@ usage-kun uses a staged data model:
 4. Gemini (Antigravity): provider display is opt-in. In Windows release 0.4.7, its sync selection is initially checked but access requires saved **Start sync** approval; the published v0.4.4 build retains opt-in sync. Reads the running IDE's local quota service for **Gemini Models** 5-hour and weekly remaining usage and reset times. It does not read Gemini app usage or Gemini API billing, or substitute CLI logs or another provider's quota when unavailable.
 
 See [docs/providers.md](docs/providers.md) for details.
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/local-sync.png" alt="Local log sync and Claude plan controls in the Sync section" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/local-estimates.png" alt="Sample desktop meter with Codex local log and Claude local estimate labels" width="312">
+  <br>
+  <em>macOS · Local log settings and the <code>~</code> marker on sample local readings.</em>
+</p>
 
 ## Privacy Model
 
