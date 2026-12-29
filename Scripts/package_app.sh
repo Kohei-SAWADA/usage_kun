@@ -26,6 +26,9 @@ cp ".build/release/UsageKun" "$EXECUTABLE"
 cp "Packaging/Info.plist" "$PLIST"
 cp "Packaging/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 chmod 755 "$EXECUTABLE"
+# Swift's release binary can retain absolute source paths in its debug map.
+# Strip only the bundled copy, before signing it.
+strip -S "$EXECUTABLE"
 
 test -x "$EXECUTABLE"
 test -f "$PLIST"

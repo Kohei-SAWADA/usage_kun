@@ -10,11 +10,20 @@ public struct MenuBarEntry: Equatable {
     public let mark: String
     public let percentLeft: Double?
     public let status: UsageStatus
+    /// True when the value comes from local logs instead of the provider.
+    public let isLocal: Bool
 
-    public init(mark: String, percentLeft: Double?, status: UsageStatus) {
+    public init(mark: String, percentLeft: Double?, status: UsageStatus, isLocal: Bool = false) {
         self.mark = mark
         self.percentLeft = percentLeft
         self.status = status
+        self.isLocal = isLocal
+    }
+
+    /// For example "C66", "C~66" for a local value, or "C--" when unknown.
+    public var text: String {
+        guard let percentLeft else { return "\(mark)--" }
+        return "\(mark)\(isLocal ? "~" : "")\(Int(percentLeft.rounded()))"
     }
 }
 
@@ -74,6 +83,7 @@ public final class CompositeUsageService: UsageService {
     public func snapshots(now: Date) async -> [UsageSnapshot] {
         let config = configStore.load()
         localLogService.claudePlanOverride = config.claudePlanOverride
+        if !config.claudeOfficialUsageEnabled { cliOAuthService.allowKeychainDialogAgain() }
         var snapshots: [UsageSnapshot] = []
 
         if config.localLogEnabled || config.claudeOfficialUsageEnabled || config.codexOfficialUsageEnabled {
@@ -144,7 +154,8 @@ public final class CompositeUsageService: UsageService {
         now: Date
     ) -> UsageSnapshot {
         if let local {
-            let baseMessage = local.message.map { "\($0) " } ?? ""
+            // The reason goes first, because the card only shows the beginning of long messages.
+            let details = local.message.map { " \($0)" } ?? ""
             return UsageSnapshot(
                 provider: local.provider,
                 status: local.status,
@@ -153,14 +164,15 @@ public final class CompositeUsageService: UsageService {
                 percent: local.percent,
                 resetAt: local.resetAt,
                 updatedAt: local.updatedAt,
-                message: "\(baseMessage)Official sync unavailable: \(reason)",
+                message: "Official sync unavailable: \(reason)\(details)",
                 source: local.source,
                 unit: local.unit,
                 metricTitle: local.metricTitle,
                 secondaryTitle: local.secondaryTitle,
                 secondaryValue: local.secondaryValue,
                 weekly: local.weekly,
-                primaryWindowMinutes: local.primaryWindowMinutes
+                primaryWindowMinutes: local.primaryWindowMinutes,
+                localLabel: local.localLabel
             )
         }
 
@@ -240,7 +252,7 @@ public final class UsageStore: ObservableObject {
     }
 
     public nonisolated static func menuBarEntries(snapshots: [UsageSnapshot]) -> [MenuBarEntry] {
-        [UsageProvider.claude, .codex, .antigravity].compactMap { provider in
+        UsageProvider.allCases.compactMap { provider in
             guard let snapshot = snapshots.first(where: { $0.provider == provider }) else {
                 return nil
             }
@@ -257,7 +269,8 @@ public final class UsageStore: ObservableObject {
             return MenuBarEntry(
                 mark: provider.mark,
                 percentLeft: effectivePercent,
-                status: snapshot.status
+                status: snapshot.status,
+                isLocal: snapshot.localLabel != nil
             )
         }
     }

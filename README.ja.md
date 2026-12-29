@@ -182,7 +182,7 @@ download した binary をそもそも信頼したくない場合は、下記の
 
 | 環境 | 有効にする項目 |
 | --- | --- |
-| macOS | **Providers > Gemini (Antigravity)** をオンにします。変更は自動で保存されます。 |
+| macOS | **Providers > Antigravity** をオンにします。変更は自動で保存されます。 |
 | Windows（0.4.7） | **Providers > Show Gemini (Antigravity)** をオンにし、**Sync sources > Read Gemini quota from Antigravity** を確認して **Start sync** で承認を保存します。**Save** だけでは同期を承認しません。 |
 
 3. usage-kun の更新ボタン（Windows はトレイメニューの **Refresh now** も利用可）を押して残量を確認します。
@@ -312,7 +312,11 @@ Sources/UsageKunCore/
   Providers/
     AntigravityUsageService.swift
     CLIOAuthUsageService.swift
+    IncrementalJSONLReader.swift
     LocalLogUsageService.swift
+  RunBlocking.swift
+  Security/
+    AntigravityConnection.swift
   UsageNotificationPlanner.swift
   UsageSnapshot.swift
   UsageService.swift

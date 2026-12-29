@@ -11,18 +11,26 @@ private final class AntigravityNoRedirects: NSObject, URLSessionTaskDelegate, @u
     }
 }
 
-/// Reads the same Gemini quota summary used by Antigravity's Models & Usage screen.
+/// Reads the same quota summary as View Usage in the Antigravity IDE.
 /// Authentication stays with the running IDE; only its ephemeral local CSRF token is used.
 @MainActor
 public final class AntigravityUsageService {
-    public init() {}
+    private let discover: @Sendable () -> [AntigravityConnection]
+
+    public init() {
+        discover = { AntigravityConnection.discover() }
+    }
+
+    package init(discover: @escaping @Sendable () -> [AntigravityConnection]) {
+        self.discover = discover
+    }
 
     public func snapshot(now: Date) async -> UsageSnapshot {
         guard !Task.isCancelled else { return Self.cancelled(now: now) }
-        let connections = await Task.detached { AntigravityConnection.discover() }.value
+        let connections = await runBlocking(discover)
         guard !Task.isCancelled else { return Self.cancelled(now: now) }
         guard !connections.isEmpty else {
-            return Self.unavailable(now: now, message: "Open Antigravity IDE and sign in to read Gemini quota.")
+            return Self.unavailable(now: now, message: "Open Antigravity IDE and sign in, then refresh.")
         }
 
         let configuration = URLSessionConfiguration.ephemeral
@@ -32,23 +40,24 @@ public final class AntigravityUsageService {
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 3
-        configuration.timeoutIntervalForResource = 5
+        // A forced refresh makes the IDE ask Google first, which can take a few seconds.
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 10
         configuration.waitsForConnectivity = false
         let session = URLSession(configuration: configuration, delegate: AntigravityNoRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         var partial: UsageSnapshot?
+        let deadline = Date().addingTimeInterval(15)
         // A server exposes separate TLS and HTTP sockets. Its local HTTP socket is sufficient;
         // never weaken certificate validation to probe the TLS socket.
-        for connection in connections.prefix(8) {
+        for connection in connections.prefix(8) where Date() < deadline {
             guard !Task.isCancelled else { return Self.cancelled(now: now) }
             guard (1...65535).contains(connection.port),
                   let url = URL(string: "http://127.0.0.1:\(connection.port)/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary") else { continue }
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.httpBody = Data(#"{"request":{},"forceRefresh":true}"#.utf8)
-            request.timeoutInterval = 3
             request.httpShouldHandleCookies = false
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
@@ -69,7 +78,7 @@ public final class AntigravityUsageService {
                 if Task.isCancelled { return Self.cancelled(now: now) }
             }
         }
-        return partial ?? Self.unavailable(now: now, message: "Antigravity quota is unavailable. Open its Models & Usage settings, then refresh.")
+        return partial ?? Self.unavailable(now: now, message: "Antigravity usage is unavailable. Check View Usage in Antigravity IDE, then refresh.")
     }
 
     /// Installed Antigravity protobuf schema: response.groups[].buckets[] uses a
@@ -99,9 +108,9 @@ public final class AntigravityUsageService {
             used: primary.percentLeft, limit: nil, percent: primary.percentLeft,
             resetAt: primary.resetAt, updatedAt: now,
             message: complete
-                ? "Gemini quota from Antigravity Models & Usage."
-                : "Some Gemini quota is unavailable. Open Antigravity Models & Usage, then refresh. Missing values remain unknown.",
-            source: "Antigravity local quota", unit: "%", metricTitle: "5 hour left",
+                ? "Same limits as Gemini Models in Antigravity's View Usage."
+                : "Some Antigravity limits are unavailable. Check View Usage in Antigravity IDE, then refresh. Missing values remain unknown.",
+            source: "Antigravity View Usage", unit: "%", metricTitle: "5 hour left",
             weekly: weekly
         )
     }
@@ -146,13 +155,13 @@ public final class AntigravityUsageService {
     }
 
     private nonisolated static func cancelled(now: Date) -> UsageSnapshot {
-        unavailable(now: now, message: "Antigravity quota refresh was cancelled.")
+        unavailable(now: now, message: "Antigravity refresh was cancelled.")
     }
 
     private nonisolated static func unavailable(now: Date, message: String) -> UsageSnapshot {
         UsageSnapshot(provider: .antigravity, status: .unknown, used: nil, limit: nil, percent: nil,
                       resetAt: nil, updatedAt: now, message: message,
-                      source: "Antigravity local quota", unit: "%", metricTitle: "5 hour left",
+                      source: "Antigravity View Usage", unit: "%", metricTitle: "5 hour left",
                       weekly: UsageWindow(percentLeft: nil, resetAt: nil))
     }
 }

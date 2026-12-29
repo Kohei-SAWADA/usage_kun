@@ -6,13 +6,20 @@ implementation; Windows-specific sections call out its different behavior.
 
 ## Gemini in Antigravity (macOS)
 
-Enable **Settings → Providers → Gemini (Antigravity)** to read the running
-Antigravity IDE's **Models & Usage → Gemini Models** quota. This is separate
+Enable **Settings → Providers → Antigravity** to read the running Antigravity
+IDE's **View Usage → Gemini Models** quota. The app shows it as Antigravity
+(`A` in the compact menu). This is separate
 from Gemini API billing and the Gemini consumer app. The option defaults to
 off when loading existing configurations; Codex and Claude choices are preserved.
 
-- The provider discovers the current user's Antigravity language-server process
-  and its listening ports. The local CSRF credential stays in memory.
+- The provider finds the IDE's local server among the current user's processes
+  and sends requests only to a port that same process listens on. The local CSRF
+  credential stays in memory.
+  - Checked with Antigravity IDE 2.10.0: `~/.gemini/bin/agy --hub`, started by
+    `Antigravity IDE.app`. The port is in `--hub-port`; the credential is in
+    `ANTIGRAVITY_SERVER_CSRF_TOKEN`, or `--csrf_token` before `agy` 1.5.2.
+  - Older versions: the app's bundled `language_server_macos_*`.
+  - An `agy` started by another app or in a terminal is ignored.
 - It calls the loopback `RetrieveUserQuotaSummary` RPC with
   `{"request":{},"forceRefresh":true}`, matching the installed Models UI.
   Antigravity handles its own account authentication. UsageKun does not read,
@@ -29,8 +36,8 @@ off when loading existing configurations; Codex and Claude choices are preserved
 - Local requests bypass proxies, refuse redirects, and use an ephemeral session
   without a cookie store or cache. Responses and credentials are not logged.
 - Keep Antigravity IDE open and signed in. If no compatible server or quota is
-  available, the app shows unknown values with instructions to open Models and
-  refresh. It never assumes a reset restored the allowance.
+  available, the app shows unknown values with instructions to check View Usage
+  and refresh. It never assumes a reset restored the allowance.
 
 The local RPC is an internal interface and can change with Antigravity updates.
 The public explanation of the two Gemini windows is in
@@ -50,7 +57,8 @@ Validation: `swift build`, `swift run UsageKunCoreCheck`, and the optional
 
 ### Claude
 
-- token: macOS Keychain の `Claude Code-credentials`(なければ `~/.claude/.credentials.json`)
+- token: macOS Keychain の `Claude Code-credentials`(項目がない場合、または取得した内容が JSON オブジェクトとして読めない場合は `~/.claude/.credentials.json`)
+- Keychain の確認ダイアログ(macOS): 未回答なら3秒で待つのをやめ、ほかのプロバイダの更新を続ける。回答は次の更新で反映する。拒否された場合はファイルも読まず、Settings で公式同期をオフ→オンにするかアプリを再起動するまで再確認しない
 - endpoint: `GET https://api.anthropic.com/api/oauth/usage`
 - headers: `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20`, `User-Agent: claude-code/<version>`(この UA がないと厳しい 429 バケットに入る)
 - response: `five_hour.utilization` / `five_hour.resets_at`, `seven_day.utilization` / `seven_day.resets_at`
@@ -70,7 +78,8 @@ Validation: `swift build`, `swift run UsageKunCoreCheck`, and the optional
 
 - トークンは更新 (refresh) しない。期限切れなら CLI を一度起動するよう促す
 - トークンは保存・ログ出力しない。送信先は各ベンダーの公式エンドポイントのみ
-- 取得に失敗したらローカルログ推定にフォールバックし、理由をメッセージに表示する
+- 取得に失敗したらローカルログの値にフォールバックし、理由をメッセージに表示する
+- ローカルログの値(macOS): `~` と `LOCAL ESTIMATE • NOT OFFICIAL`(Codex は `LOCAL LOG • NOT OFFICIAL`)を付け、公式値と区別する
 - どちらも非公開エンドポイントのため、予告なく変わる可能性がある
 
 ## Codex ローカルログ

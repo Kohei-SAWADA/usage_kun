@@ -184,7 +184,7 @@ See the [Windows guide](docs/windows.md) for more setup details and platform lim
 
 | Platform | Settings |
 | --- | --- |
-| macOS | Turn on **Settings > Providers > Gemini (Antigravity)**. This enables both display and quota reading; changes save automatically. |
+| macOS | Turn on **Settings > Providers > Antigravity**. This enables both display and quota reading; changes save automatically. |
 | Windows (0.4.7) | Check **Providers > Show Gemini (Antigravity)**, review **Sync sources > Read Gemini quota from Antigravity**, then click **Start sync** to save approval. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release). |
 
 3. Refresh usage-kun. The Gemini card shows the remaining 5-hour and weekly quota from Antigravity's **Models & Usage > Gemini Models**, with reset times when available.
@@ -314,7 +314,11 @@ Sources/UsageKunCore/
   Providers/
     AntigravityUsageService.swift
     CLIOAuthUsageService.swift
+    IncrementalJSONLReader.swift
     LocalLogUsageService.swift
+  RunBlocking.swift
+  Security/
+    AntigravityConnection.swift
   UsageNotificationPlanner.swift
   UsageSnapshot.swift
   UsageService.swift

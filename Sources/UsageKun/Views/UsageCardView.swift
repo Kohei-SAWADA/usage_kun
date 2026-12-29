@@ -13,7 +13,7 @@ struct UsageCardView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text(snapshot.provider == .antigravity ? "Gemini" : snapshot.provider.displayName)
+                        Text(snapshot.provider.displayName)
                             .font(.system(size: 18, weight: .semibold, design: .rounded))
                             .foregroundStyle(AppTheme.textPrimary)
                             .lineLimit(1)
@@ -29,9 +29,9 @@ struct UsageCardView: View {
                             .fixedSize()
                     }
 
-                    Text(snapshot.source.uppercased())
+                    Text((snapshot.localLabel.map { "\($0) • not official" } ?? snapshot.source).uppercased())
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(AppTheme.textFaint)
+                        .foregroundStyle(snapshot.localLabel == nil ? AppTheme.textFaint : AppTheme.textPrimary)
                         .lineLimit(1)
                 }
 

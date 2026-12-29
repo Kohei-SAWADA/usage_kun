@@ -29,8 +29,13 @@ Sources/UsageKunCore/
     ClaudeCalibrationStore.swift
   OnboardingDetector.swift
   Providers/
+    AntigravityUsageService.swift
     CLIOAuthUsageService.swift
+    IncrementalJSONLReader.swift
     LocalLogUsageService.swift
+  RunBlocking.swift
+  Security/
+    AntigravityConnection.swift
   UsageNotificationPlanner.swift
   UsageSnapshot.swift
   UsageService.swift
@@ -45,6 +50,10 @@ Tests/UsageKunCoreCheck/
 - `CompositeUsageService`: 設定に応じてローカルログと公式 CLI 同期を統合
 - `CLIOAuthUsageService`: Claude Code / Codex の既存 CLI サインインを読み取り専用で使い、公式使用量を取得
 - `LocalLogUsageService`: `~/.codex` / `~/.claude` の既知ログから集計
+- `IncrementalJSONLReader`: 追記型の JSONL ログを一度だけ解析し、次回からは増えた分だけを読む
+- `AntigravityUsageService`: 起動中の Antigravity IDE から View Usage と同じ残量を取得
+- `AntigravityConnection`: IDE のローカルサーバーを探し、ポートと一時的な接続情報をメモリ内だけで扱う
+- `runBlocking`: Keychain など、戻るまで待たされる処理をメインスレッドの外で実行。Keychain の許可ダイアログが未回答なら 3 秒で待つのをやめ、ローカル推定を表示する
 - `ClaudeCalibrationStore`: Claude 公式同期から学習した 5 hour cap 推定値を Application Support に保存
 - `OnboardingDetector`: Keychain に触らず CLI サインインのファイル存在だけを検出
 - `UsageNotificationPlanner`: 前回/今回の snapshot 差分から通知イベントを返す pure 関数
@@ -68,6 +77,8 @@ Codex は `~/.codex/logs_2.sqlite` の `codex.rate_limits` websocket event を�
 ライブログがない場合は `~/.codex/sessions/**/*.jsonl` の `token_count` イベントを fallback として使います。`~/.codex/state_5.sqlite` の `threads` テーブルは、今日・今週の `tokens_used` とスレッド数の補助情報として使います。
 
 Claude は `~/.claude/projects/**/*.jsonl` の `message.usage` を読み、`requestId` と `message.id` のペアで重複排除してから input/output/cache token を集計します。Claude の概算コストはローカルログ内の model 名と公開価格表に基づく参考値です。公式同期が成功したときは、同時点のローカル weighted 使用量と公式 used% から 5 hour cap 推定値を保存し、以後のローカル推定に使います。
+
+ログは数百 MB になることがあり、その大半は使用量を含まない会話本文です。ファイルの読み込みと解析はメインスレッドの外で行い、使用量のキーを含む行だけを JSON として解析します。解析済みの行はファイルごとに保持し、サイズも更新時刻も同じファイルは読み直しません。ファイルが置き換えられたり書き直されたりした場合は、先頭から読み直します。
 
 ## 表示と通知
 

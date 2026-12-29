@@ -1,11 +1,9 @@
 import Foundation
 
 public final class LocalLogUsageService: UsageService {
-    private let home: URL
+    private let reader: LocalLogReader
     private let calibrationStore: ClaudeCalibrationStore
-    private var lastClaudeBlockWeightedUsed: Double?
-    private var lastClaudeBlockComputedAt: Date?
-    private var lastClaudePlanKey: String?
+    private var lastClaudeSample: ClaudeSample?
 
     /// "auto" resolves the plan from ~/.claude.json; "pro", "max_5x", and
     /// "max_20x" force that plan's cap for the local estimate.
@@ -15,7 +13,7 @@ public final class LocalLogUsageService: UsageService {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         calibrationStore: ClaudeCalibrationStore = ClaudeCalibrationStore()
     ) {
-        self.home = home
+        self.reader = LocalLogReader(home: home, calibrationStore: calibrationStore)
         self.calibrationStore = calibrationStore
     }
 
@@ -24,23 +22,22 @@ public final class LocalLogUsageService: UsageService {
     }
 
     public func snapshots(now: Date, providers: Set<UsageProvider>) async -> [UsageSnapshot] {
-        var result: [UsageSnapshot] = []
-        if providers.contains(.codex) { result.append(codexSnapshot(now: now)) }
-        if providers.contains(.claude) { result.append(claudeSnapshot(now: now)) }
-        return result
+        let result = await reader.read(now: now, providers: providers, planOverride: claudePlanOverride)
+        guard !Task.isCancelled else { return [] }
+        if providers.contains(.claude) { lastClaudeSample = result.sample }
+        return result.snapshots
     }
 
     public func recordClaudeOfficialSample(usedPercent: Double, now: Date) {
-        guard let weighted = lastClaudeBlockWeightedUsed,
-              let computedAt = lastClaudeBlockComputedAt,
-              let planKey = lastClaudePlanKey,
-              weighted > 200_000,
+        guard let block = lastClaudeSample,
+              block.weighted > 200_000,
               usedPercent >= 10,
-              now.timeIntervalSince(computedAt) < 600 else {
+              now.timeIntervalSince(block.computedAt) < 600 else {
             return
         }
 
-        let sample = weighted / (usedPercent / 100)
+        let planKey = block.planKey
+        let sample = block.weighted / (usedPercent / 100)
         guard sample > 500_000, sample < 500_000_000 else {
             return
         }
@@ -87,6 +84,52 @@ public final class LocalLogUsageService: UsageService {
         }
 
         return ClaudePricing.estimateUSD(model: model, usage: ClaudeTokenUsage(usage: usage))
+    }
+
+    public nonisolated static func resolveClaudePlan(
+        organizationType: String?,
+        rateLimitTiers: [String],
+        override: String
+    ) -> ClaudePlanResolution {
+        LocalLogReader.resolveClaudePlan(organizationType: organizationType, rateLimitTiers: rateLimitTiers, override: override)
+    }
+}
+
+private struct ClaudeSample: Sendable {
+    let weighted: Double
+    let computedAt: Date
+    let planKey: String
+}
+
+// UsageService is main-actor isolated. Keep synchronous disk I/O and parsing
+// on a separate actor while preserving the refresh task's cancellation state.
+private actor LocalLogReader {
+    private let home: URL
+    private let calibrationStore: ClaudeCalibrationStore
+    private var codexLogs = IncrementalJSONLReader<CodexRateLimitSnapshot>(key: "rate_limits")
+    private var claudeLogs = IncrementalJSONLReader<ClaudeLogRow>(key: "usage")
+    private let wholeSeconds = ISO8601DateFormatter()
+    private let fractionalSeconds: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    init(home: URL, calibrationStore: ClaudeCalibrationStore) {
+        self.home = home
+        self.calibrationStore = calibrationStore
+    }
+
+    func read(now: Date, providers: Set<UsageProvider>, planOverride: String) -> (snapshots: [UsageSnapshot], sample: ClaudeSample?) {
+        var result: [UsageSnapshot] = []
+        var sample: ClaudeSample?
+        if providers.contains(.codex), !Task.isCancelled {
+            result.append(codexSnapshot(now: now))
+        }
+        if providers.contains(.claude), !Task.isCancelled {
+            result.append(claudeSnapshot(now: now, planOverride: planOverride, sample: &sample))
+        }
+        return (result, sample)
     }
 
     private func codexSnapshot(now: Date) -> UsageSnapshot {
@@ -155,7 +198,8 @@ public final class LocalLogUsageService: UsageService {
                 secondaryTitle: "Reset",
                 secondaryValue: resetText,
                 weekly: weekly,
-                primaryWindowMinutes: primary.windowMinutes > 0 ? primary.windowMinutes : nil
+                primaryWindowMinutes: primary.windowMinutes > 0 ? primary.windowMinutes : nil,
+                localLabel: "Local log"
             )
         }
 
@@ -285,16 +329,16 @@ public final class LocalLogUsageService: UsageService {
         }
 
         let files = jsonlFiles(under: sessions)
-            .sorted { left, right in
-                fileModificationDate(left) > fileModificationDate(right)
-            }
+            .map { ($0, fileModificationDate($0)) }
+            .sorted { $0.1 > $1.1 }
             .prefix(50)
+        codexLogs.retain(files.map(\.0))
 
-        for file in files {
-            readCodexRateLimits(file) { snapshot in
-                if latest == nil || snapshot.updatedAt > latest!.updatedAt {
-                    latest = snapshot
-                }
+        for (file, modifiedAt) in files {
+            guard !Task.isCancelled else { break }
+            let rows = codexLogs.rows(in: file) { codexRateLimit(from: $0, modifiedAt: modifiedAt) }
+            for snapshot in rows where latest == nil || snapshot.updatedAt > latest!.updatedAt {
+                latest = snapshot
             }
         }
 
@@ -339,13 +383,14 @@ public final class LocalLogUsageService: UsageService {
                   let timestamp = Double(parts[0]),
                   let event = codexRateLimitEvent(from: String(parts[1])),
                   let rateLimits = event["rate_limits"] as? [String: Any],
-                  let windows = Self.codexWindows(rateLimits) else {
+                  case let updatedAt = Date(timeIntervalSince1970: timestamp),
+                  let windows = Self.codexWindows(rateLimits, recordedAt: updatedAt) else {
                 continue
             }
 
             let (primary, secondary) = windows
             return CodexRateLimitSnapshot(
-                updatedAt: Date(timeIntervalSince1970: timestamp),
+                updatedAt: updatedAt,
                 primary: primary,
                 secondary: secondary,
                 source: "Codex live rate limits"
@@ -355,9 +400,9 @@ public final class LocalLogUsageService: UsageService {
         return nil
     }
 
-    private static func codexWindows(_ object: [String: Any]) -> (CodexRateLimit, CodexRateLimit?)? {
-        var primary = (object["primary"] as? [String: Any]).flatMap(CodexRateLimit.init(object:))
-        var secondary = (object["secondary"] as? [String: Any]).flatMap(CodexRateLimit.init(object:))
+    private static func codexWindows(_ object: [String: Any], recordedAt: Date) -> (CodexRateLimit, CodexRateLimit?)? {
+        var primary = (object["primary"] as? [String: Any]).flatMap { CodexRateLimit(object: $0, recordedAt: recordedAt) }
+        var secondary = (object["secondary"] as? [String: Any]).flatMap { CodexRateLimit(object: $0, recordedAt: recordedAt) }
         if primary == nil { primary = secondary; secondary = nil }
         if let first = primary, let second = secondary,
            first.windowMinutes > 0, second.windowMinutes > 0,
@@ -427,37 +472,26 @@ public final class LocalLogUsageService: UsageService {
         return String(text[..<endIndex])
     }
 
-    private func readCodexRateLimits(_ file: URL, onSnapshot: (CodexRateLimitSnapshot) -> Void) {
-        guard let content = try? String(contentsOf: file, encoding: .utf8) else { return }
-
-        for rawLine in content.split(whereSeparator: \.isNewline) {
-            let line = Data(rawLine.utf8)
-            guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                  let payload = object["payload"] as? [String: Any],
-                  payload["type"] as? String == "token_count",
-                  let rateLimits = payload["rate_limits"] as? [String: Any],
-                  let windows = Self.codexWindows(rateLimits) else {
-                continue
-            }
-
-            let (primary, secondary) = windows
-            let updatedAt = Self.parseDate(object["timestamp"] as? String) ?? fileModificationDate(file)
-
-            onSnapshot(
-                CodexRateLimitSnapshot(
-                    updatedAt: updatedAt,
-                    primary: primary,
-                    secondary: secondary,
-                    source: "Codex session rate limits"
-                )
-            )
+    private func codexRateLimit(from object: [String: Any], modifiedAt: Date) -> CodexRateLimitSnapshot? {
+        let updatedAt = parseDate(object["timestamp"] as? String) ?? modifiedAt
+        guard let payload = object["payload"] as? [String: Any],
+              payload["type"] as? String == "token_count",
+              let rateLimits = payload["rate_limits"] as? [String: Any],
+              let (primary, secondary) = Self.codexWindows(rateLimits, recordedAt: updatedAt) else {
+            return nil
         }
+
+        return CodexRateLimitSnapshot(
+            updatedAt: updatedAt,
+            primary: primary,
+            secondary: secondary,
+            source: "Codex session rate limits"
+        )
     }
 
-    private func claudeSnapshot(now: Date) -> UsageSnapshot {
+    private func claudeSnapshot(now: Date, planOverride: String, sample: inout ClaudeSample?) -> UsageSnapshot {
         let projects = home.appendingPathComponent(".claude/projects")
         guard FileManager.default.fileExists(atPath: projects.path) else {
-            clearLastClaudeBlock()
             return UsageSnapshot(
                 provider: .claude,
                 status: .unknown,
@@ -478,13 +512,16 @@ public final class LocalLogUsageService: UsageService {
         let dayStart = Self.startOfDay(for: now)
         let weekStart = Self.startOfWeek(for: now)
         let files = jsonlFiles(under: projects)
+        claudeLogs.retain(files)
 
         for file in files {
-            readClaudeJSONL(file, dayStart: dayStart, weekStart: weekStart, stats: &stats)
+            guard !Task.isCancelled else { break }
+            for row in claudeLogs.rows(in: file, parse: claudeLogRow) {
+                stats.add(row, dayStart: dayStart, weekStart: weekStart)
+            }
         }
 
-        guard stats.usageEntries > 0 else {
-            clearLastClaudeBlock()
+        guard !Task.isCancelled, stats.usageEntries > 0 else {
             return UsageSnapshot(
                 provider: .claude,
                 status: .unknown,
@@ -503,14 +540,12 @@ public final class LocalLogUsageService: UsageService {
 
         let blocks = Self.buildClaudeBlocks(events: stats.events)
         let activeBlock = blocks.first { now >= $0.startTime && now < $0.endTime }
-        let (planCap, planLabel, planKey) = claudePlanCap()
+        let (planCap, planLabel, planKey) = claudePlanCap(override: planOverride)
         let usedWeighted = activeBlock?.weighted ?? 0
         let usedTokens = activeBlock?.tokens ?? 0
         let leftPercent = max(0, min(100, 100 - usedWeighted / planCap * 100))
         let resetAt = activeBlock?.endTime
-        lastClaudeBlockWeightedUsed = usedWeighted
-        lastClaudeBlockComputedAt = now
-        lastClaudePlanKey = planKey
+        sample = ClaudeSample(weighted: usedWeighted, computedAt: now, planKey: planKey)
 
         let costText = stats.todayEstimatedCost > 0
             ? " est. \(String(format: "$%.2f", stats.todayEstimatedCost))"
@@ -541,14 +576,9 @@ public final class LocalLogUsageService: UsageService {
             metricTitle: "Usage left",
             secondaryTitle: "Reset",
             secondaryValue: resetText,
-            weekly: weekly
+            weekly: weekly,
+            localLabel: "Local estimate"
         )
-    }
-
-    private func clearLastClaudeBlock() {
-        lastClaudeBlockWeightedUsed = nil
-        lastClaudeBlockComputedAt = nil
-        lastClaudePlanKey = nil
     }
 
     private static func buildClaudeBlocks(events: [ClaudeUsageEvent]) -> [ClaudeBlock] {
@@ -583,7 +613,7 @@ public final class LocalLogUsageService: UsageService {
         return blocks
     }
 
-    private func claudePlanCap() -> (cap: Double, label: String, key: String) {
+    private func claudePlanCap(override: String) -> (cap: Double, label: String, key: String) {
         let path = home.appendingPathComponent(".claude.json")
         var organizationType: String?
         var rateLimitTiers: [String] = []
@@ -601,7 +631,7 @@ public final class LocalLogUsageService: UsageService {
         let resolution = Self.resolveClaudePlan(
             organizationType: organizationType,
             rateLimitTiers: rateLimitTiers,
-            override: claudePlanOverride
+            override: override
         )
 
         if let calibration = calibrationStore.load(), calibration.planKey == resolution.key {
@@ -615,7 +645,7 @@ public final class LocalLogUsageService: UsageService {
     /// organizationType is plain "claude_max" for both Max tiers; the 5x/20x
     /// distinction only appears in the rate-limit tier strings
     /// (e.g. "default_claude_max_20x"), so both must be considered.
-    public nonisolated static func resolveClaudePlan(
+    nonisolated static func resolveClaudePlan(
         organizationType: String?,
         rateLimitTiers: [String],
         override: String
@@ -666,70 +696,28 @@ public final class LocalLogUsageService: UsageService {
 
     private static let claudeBlockDuration: TimeInterval = 5 * 60 * 60
 
-    private func readClaudeJSONL(
-        _ file: URL,
-        dayStart: Date,
-        weekStart: Date,
-        stats: inout ClaudeLogStats
-    ) {
-        guard let content = try? String(contentsOf: file, encoding: .utf8) else { return }
-
-        for rawLine in content.split(whereSeparator: \.isNewline) {
-            let line = Data(rawLine.utf8)
-            guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
-                continue
-            }
-
-            guard let message = object["message"] as? [String: Any],
-                  let usage = message["usage"] as? [String: Any] else {
-                continue
-            }
-
-            let timestamp = Self.parseDate(object["timestamp"] as? String)
-            let eventDate = timestamp ?? Date.distantPast
-            let tokenUsage = ClaudeTokenUsage(usage: usage)
-            let tokens = tokenUsage.total
-            guard tokens > 0 else { continue }
-
-            let messageId = message["id"] as? String
-            let requestId = object["requestId"] as? String
-            if let messageId, let requestId {
-                let dedupKey = "\(requestId):\(messageId)"
-                guard stats.seenRequestKeys.insert(dedupKey).inserted else {
-                    continue
-                }
-            }
-
-            let model = message["model"] as? String
-            let sessionId = object["sessionId"] as? String
-            stats.usageEntries += 1
-            stats.lastUpdated = max(stats.lastUpdated ?? eventDate, eventDate)
-
-            if let timestamp {
-                stats.events.append(
-                    ClaudeUsageEvent(
-                        timestamp: timestamp,
-                        tokens: tokens,
-                        weighted: tokenUsage.weighted
-                    )
-                )
-            }
-
-            if eventDate >= weekStart {
-                stats.weekTokens += tokens
-                if let sessionId {
-                    stats.weekSessions.insert(sessionId)
-                }
-            }
-
-            if eventDate >= dayStart {
-                stats.todayTokens += tokens
-                stats.todayEstimatedCost += ClaudePricing.estimateUSD(model: model, usage: tokenUsage)
-                if let sessionId {
-                    stats.todaySessions.insert(sessionId)
-                }
-            }
+    private func claudeLogRow(from object: [String: Any]) -> ClaudeLogRow? {
+        guard let message = object["message"] as? [String: Any],
+              let usage = message["usage"] as? [String: Any] else {
+            return nil
         }
+
+        let tokenUsage = ClaudeTokenUsage(usage: usage)
+        guard tokenUsage.total > 0 else { return nil }
+
+        var requestKey: String?
+        if let messageId = message["id"] as? String, let requestId = object["requestId"] as? String {
+            requestKey = "\(requestId):\(messageId)"
+        }
+
+        return ClaudeLogRow(
+            timestamp: parseDate(object["timestamp"] as? String),
+            tokens: tokenUsage.total,
+            weighted: tokenUsage.weighted,
+            estimatedCost: ClaudePricing.estimateUSD(model: message["model"] as? String, usage: tokenUsage),
+            requestKey: requestKey,
+            sessionId: object["sessionId"] as? String
+        )
     }
 
     private func jsonlFiles(under directory: URL) -> [URL] {
@@ -741,9 +729,12 @@ public final class LocalLogUsageService: UsageService {
             return []
         }
 
-        return enumerator
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "jsonl" }
+        var files: [URL] = []
+        for case let file as URL in enumerator {
+            guard !Task.isCancelled else { return [] }
+            if file.pathExtension == "jsonl" { files.append(file) }
+        }
+        return files
     }
 
     private func runSQLite(
@@ -751,6 +742,7 @@ public final class LocalLogUsageService: UsageService {
         query: String,
         extraArguments: [String] = []
     ) -> (exitCode: Int32, output: String) {
+        guard !Task.isCancelled else { return (1, "") }
         let process = Process()
         let pipe = Pipe()
 
@@ -759,12 +751,12 @@ public final class LocalLogUsageService: UsageService {
         // another app's database. -batch: no interactive prompts.
         process.arguments = ["-readonly", "-batch"] + extraArguments + [database.path, query]
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
-            process.waitUntilExit()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             return (process.terminationStatus, String(decoding: data, as: UTF8.self))
         } catch {
             return (1, "")
@@ -781,17 +773,9 @@ public final class LocalLogUsageService: UsageService {
         return calendar.date(from: components) ?? calendar.startOfDay(for: date)
     }
 
-    fileprivate static func parseDate(_ value: String?) -> Date? {
+    private func parseDate(_ value: String?) -> Date? {
         guard let value else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        if let date = formatter.date(from: value) {
-            return date
-        }
-
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        return fractionalSeconds.date(from: value) ?? wholeSeconds.date(from: value)
     }
 
     private func fileModificationDate(_ file: URL) -> Date {
@@ -851,7 +835,7 @@ private struct CodexRateLimit {
         min(max(100 - usedPercent, 0), 100)
     }
 
-    init?(object: [String: Any]) {
+    init?(object: [String: Any], recordedAt: Date) {
         guard let usedPercent = Self.double(object["used_percent"]) else {
             return nil
         }
@@ -863,7 +847,7 @@ private struct CodexRateLimit {
         if let unix = resetUnix, unix > 0 {
             resetsAt = Date(timeIntervalSince1970: unix)
         } else if let seconds = Self.double(object["reset_after_seconds"]), seconds > 0 {
-            resetsAt = Date().addingTimeInterval(seconds)
+            resetsAt = recordedAt.addingTimeInterval(seconds)
         } else {
             resetsAt = nil
         }
@@ -886,6 +870,16 @@ private struct CodexRateLimit {
     }
 }
 
+private struct ClaudeLogRow {
+    let timestamp: Date?
+    let tokens: Double
+    let weighted: Double
+    let estimatedCost: Double
+    /// Streaming writes several rows for one response; only the first one counts.
+    let requestKey: String?
+    let sessionId: String?
+}
+
 private struct ClaudeLogStats {
     var usageEntries = 0
     var todayTokens: Double = 0
@@ -896,6 +890,35 @@ private struct ClaudeLogStats {
     var lastUpdated: Date?
     var events: [ClaudeUsageEvent] = []
     var seenRequestKeys = Set<String>()
+
+    mutating func add(_ row: ClaudeLogRow, dayStart: Date, weekStart: Date) {
+        if let requestKey = row.requestKey, !seenRequestKeys.insert(requestKey).inserted {
+            return
+        }
+
+        let eventDate = row.timestamp ?? Date.distantPast
+        usageEntries += 1
+        lastUpdated = max(lastUpdated ?? eventDate, eventDate)
+
+        if let timestamp = row.timestamp {
+            events.append(ClaudeUsageEvent(timestamp: timestamp, tokens: row.tokens, weighted: row.weighted))
+        }
+
+        if eventDate >= weekStart {
+            weekTokens += row.tokens
+            if let sessionId = row.sessionId {
+                weekSessions.insert(sessionId)
+            }
+        }
+
+        if eventDate >= dayStart {
+            todayTokens += row.tokens
+            todayEstimatedCost += row.estimatedCost
+            if let sessionId = row.sessionId {
+                todaySessions.insert(sessionId)
+            }
+        }
+    }
 }
 
 private enum ClaudePlanCaps {

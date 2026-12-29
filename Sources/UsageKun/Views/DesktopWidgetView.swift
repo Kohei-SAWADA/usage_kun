@@ -66,8 +66,7 @@ struct DesktopWidgetView: View {
     }
 
     private var displaySnapshots: [UsageSnapshot] {
-        let primaryProviders: [UsageProvider] = [.codex, .claude, .antigravity]
-        let primary: [UsageSnapshot] = primaryProviders.compactMap { provider in
+        let primary: [UsageSnapshot] = UsageProvider.allCases.compactMap { provider in
             guard AppWindowLayout.isProviderEnabled(provider, in: store.config) else {
                 return nil
             }
@@ -154,9 +153,9 @@ private struct DesktopWidgetRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
 
-                    Text(snapshot.provider == .antigravity ? "ANTIGRAVITY • \(snapshot.primaryWindowTitle)" : "\(snapshot.primaryWindowTitle) PRIMARY")
+                    Text("\(snapshot.primaryWindowTitle) \(snapshot.localLabel.map { "• \($0)" } ?? "primary")".uppercased())
                         .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .foregroundStyle(AppTheme.textFaint)
+                        .foregroundStyle(snapshot.localLabel == nil ? AppTheme.textFaint : AppTheme.textPrimary)
                         .tracking(0.5)
                 }
 
@@ -208,7 +207,7 @@ private struct DesktopWidgetRow: View {
     private var missingQuotaDetail: String? {
         guard snapshot.percent == nil else { return nil }
         if snapshot.provider == .antigravity {
-            return "Quota unavailable · open usage panel"
+            return "Unknown · Check View Usage"
         }
         return snapshot.usedDisplay
     }

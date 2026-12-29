@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 
-public enum UsageProvider: String, CaseIterable, Identifiable {
-    case claude
+/// Declared in the order the app lists them.
+public enum UsageProvider: String, CaseIterable, Identifiable, Sendable {
     case codex
+    case claude
     case antigravity
 
     public var id: String { rawValue }
@@ -11,7 +12,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .antigravity:
-            "Gemini (Antigravity)"
+            "Antigravity"
         case .claude:
             "Claude Code"
         case .codex:
@@ -22,7 +23,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     public var mark: String {
         switch self {
         case .antigravity:
-            "G"
+            "A"
         case .claude:
             "C"
         case .codex:
@@ -42,7 +43,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     }
 }
 
-public enum UsageStatus: String, Comparable {
+public enum UsageStatus: String, Comparable, Sendable {
     case ok
     case warning
     case critical
@@ -99,7 +100,7 @@ public enum UsageStatus: String, Comparable {
     }
 }
 
-public struct UsageWindow: Equatable {
+public struct UsageWindow: Equatable, Sendable {
     public let percentLeft: Double?
     public let resetAt: Date?
     public let detail: String?
@@ -127,7 +128,7 @@ public enum UsageStatusRules {
     }
 }
 
-public struct UsageSnapshot: Identifiable, Equatable {
+public struct UsageSnapshot: Identifiable, Equatable, Sendable {
     public let provider: UsageProvider
     public let status: UsageStatus
     public let used: Double?
@@ -143,6 +144,8 @@ public struct UsageSnapshot: Identifiable, Equatable {
     public let secondaryValue: String?
     public let weekly: UsageWindow?
     public let primaryWindowMinutes: Int?
+    /// Set when the numbers come from local logs, so they are not mistaken for official ones.
+    public let localLabel: String?
 
     public var id: UsageProvider { provider }
 
@@ -161,7 +164,8 @@ public struct UsageSnapshot: Identifiable, Equatable {
         secondaryTitle: String = "Reset",
         secondaryValue: String? = nil,
         weekly: UsageWindow? = nil,
-        primaryWindowMinutes: Int? = nil
+        primaryWindowMinutes: Int? = nil,
+        localLabel: String? = nil
     ) {
         self.provider = provider
         self.status = status
@@ -178,6 +182,7 @@ public struct UsageSnapshot: Identifiable, Equatable {
         self.secondaryValue = secondaryValue
         self.weekly = weekly
         self.primaryWindowMinutes = primaryWindowMinutes ?? (provider == .codex ? nil : 300)
+        self.localLabel = localLabel
     }
 
     public var primaryWindowLabel: String {
@@ -208,7 +213,7 @@ public struct UsageSnapshot: Identifiable, Equatable {
 
     public var percentDisplay: String {
         guard let percent else { return "--%" }
-        return "\(Int(percent.rounded()))%"
+        return "\(localLabel == nil ? "" : "~")\(Int(percent.rounded()))%"
     }
 
     private func formatMetric(_ value: Double) -> String {

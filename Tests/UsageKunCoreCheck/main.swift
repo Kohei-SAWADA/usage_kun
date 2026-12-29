@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 import UsageKunCore
 
 func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -12,6 +13,10 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
 @main
 struct UsageKunCoreCheck {
     static func main() async {
+        // Copies of this executable stand in for the Antigravity IDE and its hub.
+        if CommandLine.arguments.contains("--fixture-ide") { runFixtureIDE() }
+        if CommandLine.arguments.contains("--hub") { runFixtureHub() }
+
         expect([UsageStatus.ok, .critical, .warning, .error].max() == .error, "error should be most severe")
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -64,6 +69,10 @@ struct UsageKunCoreCheck {
         await checkDynamicCodexWindows(now: now)
         checkMenuBarEntries(now: now)
         checkAntigravityConfiguration()
+        checkAntigravityNaming()
+        checkAntigravityConnectionRules()
+        checkAntigravityLaunchDetails()
+        await checkAntigravityDiscovery(now: now)
         checkAntigravityQuotas(now: now)
         await checkAntigravityProviderVisibility(now: now)
         await checkProviderToggleDuringRefresh(now: now)
@@ -73,6 +82,10 @@ struct UsageKunCoreCheck {
         checkNotificationPlanner(now: now)
         await checkClaudeDedup(now: now)
         await checkClaudeCalibration(now: now)
+        checkIncrementalLogReader()
+        await checkLocalLogsReadOnlyNewRows(now: now)
+        await checkRefreshKeepsMainThreadFree(now: now)
+        await checkKeychainAnswers(now: now)
         checkClaudePricing()
 
         if CommandLine.arguments.contains("--live") {
@@ -126,6 +139,7 @@ struct UsageKunCoreCheck {
             let codex = result.first { $0.provider == .codex }
             expect(codex?.primaryWindowLabel == "1W", "local weekly-only \(slot) must show 1W")
             expectClose(codex?.percent, 71, "local weekly-only quota must be preserved")
+            expect(codex?.localLabel == "Local log" && codex?.percentDisplay == "~71%", "a logged Codex value must be marked as local")
         }
     }
 
@@ -147,6 +161,7 @@ struct UsageKunCoreCheck {
         try? configStore.save(AppConfig())
         let both = await service.snapshots(now: now)
         expect(both.map(\.provider) == [.codex, .claude], "both providers should show by default")
+        expect(UsageProvider.allCases == [.codex, .claude, .antigravity], "the app lists Codex, Claude, then Antigravity")
 
         try? configStore.save(AppConfig(codexProviderEnabled: false))
         let claudeOnly = await service.snapshots(now: now)
@@ -369,9 +384,14 @@ struct UsageKunCoreCheck {
         let entries = UsageStore.menuBarEntries(snapshots: snapshots)
 
         expect(entries.count == 2, "menu bar entries should include Claude and Codex")
-        expect(entries.map(\.mark) == ["C", "X"], "menu bar entry order should be C then X")
-        expectClose(entries.first?.percentLeft, 40, "Claude menu bar percent should use the constrained weekly value")
-        expectClose(entries.last?.percentLeft, 41, "Codex menu bar percent should use the primary value")
+        expect(entries.map(\.mark) == ["X", "C"], "the menu bar should list Codex, then Claude")
+        expectClose(entries.first?.percentLeft, 41, "Codex menu bar percent should use the primary value")
+        expectClose(entries.last?.percentLeft, 40, "Claude menu bar percent should use the constrained weekly value")
+        expect(entries.map(\.text) == ["X41", "C40"], "official values should show without a mark")
+        expect(MenuBarEntry(mark: "X", percentLeft: 41, status: .ok, isLocal: true).text == "X~41",
+               "a local value should be marked in the menu bar")
+        expect(MenuBarEntry(mark: "A", percentLeft: nil, status: .unknown).text == "A--",
+               "a missing value should show dashes")
     }
 
     static func checkOnboardingDetection() {
@@ -406,7 +426,7 @@ struct UsageKunCoreCheck {
     }
 
     static func checkNotificationPlanner(now: Date) {
-        func snapshot(percent: Double, resetAt: Date?, updatedAt: Date) -> UsageSnapshot {
+        func snapshot(percent: Double, resetAt: Date?, updatedAt: Date, localLabel: String? = nil) -> UsageSnapshot {
             UsageSnapshot(
                 provider: .claude,
                 status: UsageStatusRules.status(primaryLeft: percent, weeklyLeft: nil),
@@ -416,7 +436,8 @@ struct UsageKunCoreCheck {
                 resetAt: resetAt,
                 updatedAt: updatedAt,
                 message: nil,
-                unit: "%"
+                unit: "%",
+                localLabel: localLabel
             )
         }
 
@@ -432,6 +453,12 @@ struct UsageKunCoreCheck {
         expect(plan.events.count == 1, "crossing 25% should create one notification")
         expect(plan.events.first?.dedupKey == "claude.5h.threshold25", "25% notification key should be stable")
         expect(plan.notified.contains("claude.5h.threshold25"), "25% key should be marked notified")
+        expect(plan.events.first?.body.hasPrefix("24% left (resets ") == true, "an official warning needs no mark")
+
+        let estimate24 = snapshot(percent: 24, resetAt: resetAt, updatedAt: now.addingTimeInterval(60), localLabel: "Local estimate")
+        let estimatePlan = UsageNotificationPlanner.plan(previous: [previous30], current: [estimate24], alreadyNotified: [])
+        expect(estimatePlan.events.first?.body.hasPrefix("24% left (local estimate) (resets ") == true,
+               "a warning from a local estimate must say so")
 
         plan = UsageNotificationPlanner.plan(
             previous: [previous30],
@@ -466,6 +493,11 @@ struct UsageKunCoreCheck {
         )
         expect(plan.events.count == 1, "reset recovery should create one notification")
         expect(plan.events.first?.dedupKey.contains(".reset.") == true, "reset notification should use a reset key")
+        expect(plan.events.first?.body == "95% left.", "an official reset notice needs no mark")
+        let estimate95 = snapshot(percent: 95, resetAt: resetCurrent.resetAt, updatedAt: now, localLabel: "Local estimate")
+        let estimateReset = UsageNotificationPlanner.plan(previous: [resetPrevious], current: [estimate95], alreadyNotified: [])
+        expect(estimateReset.events.first?.body == "95% left (local estimate).",
+               "a reset notice from a local estimate must say so")
         expect(!plan.notified.contains("claude.5h.threshold25"), "reset should clear threshold25 key")
         expect(!plan.notified.contains("claude.5h.threshold10"), "reset should clear threshold10 key")
     }
@@ -832,6 +864,34 @@ extension UsageKunCoreCheck {
         let codexOnly = await service.snapshots(now: now)
         expect(codexOnly.map(\.provider) == [.codex] && fetchCount == 2,
                "disabling Antigravity must stop fetching and preserve Codex selection")
+
+        // Codex and Claude can use different sources, so one may have data while the other has none.
+        let offline = CompositeUsageService(
+            configStore: configStore,
+            localLogService: LocalLogUsageService(home: home),
+            cliOAuthService: CLIOAuthUsageService(
+                home: home,
+                session: OfflineProvider.session(),
+                keychainWait: .seconds(5),
+                readKeychain: { _ in .missing }
+            ),
+            antigravitySnapshot: { _ in fixture }
+        )
+        for sources in 0..<8 {
+            for selection in 0..<8 {
+                let shown = UsageProvider.allCases.enumerated().filter { selection & (1 << $0.offset) != 0 }.map(\.element)
+                try! configStore.save(AppConfig(localLogEnabled: sources & 1 != 0,
+                                                claudeOfficialUsageEnabled: sources & 2 != 0,
+                                                codexOfficialUsageEnabled: sources & 4 != 0,
+                                                claudeProviderEnabled: shown.contains(.claude),
+                                                codexProviderEnabled: shown.contains(.codex),
+                                                antigravityProviderEnabled: shown.contains(.antigravity)))
+                let snapshots = await offline.snapshots(now: now)
+                expect(snapshots.map(\.provider) == shown, "every selection and source should keep the app's order")
+                expect(UsageStore.menuBarEntries(snapshots: snapshots.reversed()).map(\.mark) == shown.map(\.mark),
+                       "the menu bar should keep the app's order for every selection")
+            }
+        }
     }
 
     @MainActor
@@ -896,7 +956,7 @@ extension UsageKunCoreCheck {
         let before = UsageStore.menuBarEntries(snapshots: [codex, claude])
         let after = UsageStore.menuBarEntries(snapshots: [gemini, codex, claude])
         expect(Array(after.prefix(2)) == before, "adding Gemini must not change Claude or Codex menu entries")
-        expect(after.map(\.mark) == ["C", "X", "G"], "Gemini should have its own stable G menu entry")
+        expect(after.map(\.mark) == ["X", "C", "A"], "the menu bar should list Codex, Claude, then Antigravity")
         expectClose(after.last?.percentLeft, 10, "Gemini menu should use its constrained weekly quota")
         expect(after.last?.status == .critical, "Gemini menu entry should retain its quota status")
         expect(UsageStore.menuBarEntries(snapshots: [codex]).map(\.mark) == ["X"],
@@ -939,6 +999,467 @@ extension UsageKunCoreCheck {
         expect(snapshot.percent != nil && snapshot.weekly?.percentLeft != nil,
                "live Antigravity check requires actual primary and weekly quota values")
     }
+}
+
+// MARK: - Antigravity IDE discovery
+
+extension UsageKunCoreCheck {
+    static func checkAntigravityNaming() {
+        expect(UsageProvider.antigravity.displayName == "Antigravity", "the provider should be shown as Antigravity")
+        expect(UsageProvider.antigravity.mark == "A", "the compact menu should mark Antigravity as A")
+    }
+
+    private static func connections(
+        path: String = "/Users/me/.gemini/bin/agy",
+        parent: String = "/Applications/Antigravity IDE.app/Contents/Frameworks/Antigravity IDE Helper (Plugin).app/Contents/MacOS/Antigravity IDE Helper (Plugin)",
+        arguments: [String] = ["--hub", "--hub-port=50001", "--app_data_dir=antigravity"],
+        token: String? = "fixture-token",
+        ports: Set<Int> = [50001]
+    ) -> [AntigravityConnection] {
+        AntigravityConnection.connections(executablePath: path, parentPath: parent, arguments: [path] + arguments,
+                                          environmentToken: token, listeningPorts: ports)
+    }
+
+    static func checkAntigravityConnectionRules() {
+        // IDE 2.10.0: the token moved from the arguments to the environment.
+        let current = connections()
+        expect(current.map(\.port) == [50001] && current.first?.csrfToken == "fixture-token",
+               "the IDE's agy hub should be found through its environment token")
+        let argumentToken = connections(arguments: ["--hub", "--hub-port=50001", "--csrf_token=older-token"], token: nil)
+        expect(argumentToken.first?.csrfToken == "older-token", "hubs before 1.5.2 pass the token as an argument")
+        expect(connections(path: "/Users/me/.gemini/bin/agy.old").count == 1,
+               "a hub renamed by an update while running should still be found")
+        expect(connections(ports: [50001, 50002]).map(\.port) == [50001], "only the announced hub port should be used")
+
+        expect(connections(ports: [50002]).isEmpty, "a port the hub does not listen on must never receive the token")
+        expect(connections(token: nil).isEmpty, "a hub without a token should be skipped")
+        expect(connections(token: "bad\r\nInjected: header").isEmpty, "a malformed token must not reach a request header")
+        expect(connections(arguments: ["--hub-port=50001"]).isEmpty, "an interactive agy session is not the IDE hub")
+        expect(connections(path: "/Applications/Gemini.app/Contents/Helpers/agy").isEmpty,
+               "another app's agy must not be read as the IDE")
+        expect(connections(parent: "/Applications/Visual Studio Code.app/Contents/MacOS/Electron").isEmpty,
+               "a hub started by another editor must not be read as the IDE")
+
+        // Older versions keep working.
+        let legacy = "/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm"
+        for arguments in [["--csrf_token", "legacy-token"], ["--csrf_token=legacy-token"]] {
+            let found = connections(path: legacy, arguments: arguments, token: nil, ports: [50004, 50003])
+            expect(found.map(\.port) == [50003, 50004] && found.first?.csrfToken == "legacy-token",
+                   "the older language server should still be found")
+        }
+    }
+
+    static func checkAntigravityLaunchDetails() {
+        func buffer(_ count: Int32, _ strings: [String], padding: Int = 5) -> [UInt8] {
+            withUnsafeBytes(of: count) { Array($0) } + Array("/bin/agy".utf8)
+                + [UInt8](repeating: 0, count: padding) + strings.flatMap { Array($0.utf8) + [0] }
+        }
+        let details = AntigravityConnection.launchDetails(buffer(3, [
+            "agy", "", "ANTIGRAVITY_SERVER_CSRF_TOKEN=argument",
+            "HOME=/Users/me", "ANTIGRAVITY_SERVER_CSRF_TOKEN=environment", "",
+            "ANTIGRAVITY_SERVER_CSRF_TOKEN=after-environment"
+        ]))
+        expect(details?.arguments == ["agy", "", "ANTIGRAVITY_SERVER_CSRF_TOKEN=argument"],
+               "arguments should keep their count, including empty ones")
+        expect(details?.environmentToken == "environment", "the token should come from the environment block only")
+        expect(AntigravityConnection.launchDetails(buffer(1, ["agy", "HOME=/", ""]))?.environmentToken == nil,
+               "a missing token should stay missing")
+        expect(AntigravityConnection.launchDetails([]) == nil && AntigravityConnection.launchDetails(buffer(9, ["agy"])) == nil,
+               "truncated process details should be rejected")
+    }
+
+    /// Runs the whole path against real processes: discovery, token, request, and quota.
+    @MainActor
+    static func checkAntigravityDiscovery(now: Date) async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("UsageKunCoreCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ide = root.appendingPathComponent("Antigravity IDE.app/Contents/MacOS/ide")
+        let hub = root.appendingPathComponent(".gemini/bin/agy")
+        let port = freeLoopbackPort()
+        let token = UUID().uuidString
+        let process = Process()
+        let lifetime = Pipe() // Both stand-ins exit once this end closes, even if a check fails.
+        do {
+            for copy in [ide, hub] {
+                try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: Bundle.main.executableURL!, to: copy)
+            }
+            process.executableURL = ide
+            process.arguments = ["--fixture-ide", hub.path, String(port)]
+            process.environment = ["FIXTURE_TOKEN": token]
+            process.standardInput = lifetime
+            try process.run()
+        } catch {
+            expect(false, "the stand-in IDE should start: \(error)")
+        }
+
+        var found: [AntigravityConnection] = []
+        for _ in 0..<200 where found.isEmpty {
+            found = AntigravityConnection.discover().filter { $0.port == port }
+            if found.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        expect(found.count == 1 && found.first?.csrfToken == token, "a running IDE hub should be discovered with its own token")
+
+        let snapshot = await AntigravityUsageService(discover: { [found] in found }).snapshot(now: now)
+        expectClose(snapshot.percent, 100, "the hub's 5-hour limit should be shown")
+        expectClose(snapshot.weekly?.percentLeft, 100, "the hub's weekly limit should be shown")
+        expect(snapshot.status == .ok && snapshot.resetAt != nil, "a full quota should be ready and keep its reset time")
+
+        let refused = connections(arguments: ["--hub", "--hub-port=\(port)"], token: "wrong-token", ports: [port])
+        let unknown = await AntigravityUsageService(discover: { refused }).snapshot(now: now)
+        expect(unknown.percent == nil && unknown.status == .unknown, "a refused request must stay unknown")
+
+        try? lifetime.fileHandleForWriting.close()
+        process.waitUntilExit()
+        let closed = await AntigravityUsageService(discover: { [found] in found }).snapshot(now: now)
+        expect(closed.percent == nil && closed.status == .unknown, "a closed IDE must not leave an old value behind")
+        let absent = await AntigravityUsageService(discover: { [] }).snapshot(now: now)
+        expect(absent.percent == nil && absent.message?.contains("Open Antigravity IDE") == true,
+               "without the IDE the card should say what to do")
+    }
+
+    static func freeLoopbackPort() -> Int {
+        let descriptor = loopbackSocket(port: 0)
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutableBytes(of: &address) {
+            getsockname(descriptor, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), &length)
+        }
+        return Int(UInt16(bigEndian: address.sin_port))
+    }
+
+    static func loopbackSocket(port: Int) -> Int32 {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        var reuse: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+        let bound = withUnsafeBytes(of: &address) {
+            bind(descriptor, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t($0.count))
+        }
+        expect(descriptor >= 0 && bound == 0 && listen(descriptor, 8) == 0, "a loopback port should be available")
+        return descriptor
+    }
+
+    static func runFixtureIDE() -> Never {
+        let hub = Process()
+        hub.executableURL = URL(fileURLWithPath: CommandLine.arguments[2])
+        hub.arguments = ["--hub", "--hub-port=\(CommandLine.arguments[3])", "--app_data_dir=antigravity"]
+        hub.environment = ["ANTIGRAVITY_SERVER_CSRF_TOKEN": ProcessInfo.processInfo.environment["FIXTURE_TOKEN"] ?? ""]
+        hub.standardInput = FileHandle.standardInput
+        try? hub.run()
+        hub.waitUntilExit()
+        exit(0)
+    }
+
+    /// Answers like the hub of Antigravity IDE 2.10.0.
+    static func runFixtureHub() -> Never {
+        alarm(60)
+        Thread.detachNewThread {
+            while !FileHandle.standardInput.availableData.isEmpty {}
+            exit(0)
+        }
+        let port = CommandLine.arguments.compactMap { $0.hasPrefix("--hub-port=") ? Int($0.dropFirst(11)) : nil }[0]
+        let token = ProcessInfo.processInfo.environment["ANTIGRAVITY_SERVER_CSRF_TOKEN"] ?? ""
+        let listener = loopbackSocket(port: port)
+        while true {
+            let client = FileHandle(fileDescriptor: accept(listener, nil, nil), closeOnDealloc: true)
+            var request = ""
+            while !request.contains("forceRefresh\":true}") {
+                let chunk = client.availableData
+                if chunk.isEmpty { break }
+                request += String(decoding: chunk, as: UTF8.self)
+            }
+            let isAllowed = request.hasPrefix("POST /exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary ")
+                && request.lowercased().contains("x-codeium-csrf-token: \(token.lowercased())\r\n")
+            let body = isAllowed ? """
+            {"response":{"groups":[
+              {"displayName":"Gemini Models","description":"fixture","buckets":[
+                {"bucketId":"gemini-weekly","displayName":"Weekly Limit Remaining","window":"weekly","remainingFraction":1,"resetTime":"2027-01-05T17:50:30Z"},
+                {"bucketId":"gemini-5h","displayName":"Five Hour Limit Remaining","window":"5h","remainingFraction":1,"resetTime":"2026-12-29T22:50:30Z"}]},
+              {"displayName":"Claude and GPT models","description":"fixture","buckets":[
+                {"bucketId":"3p-weekly","displayName":"Weekly Limit Remaining","window":"weekly","remainingFraction":0.2},
+                {"bucketId":"3p-5h","displayName":"Five Hour Limit Remaining","window":"5h","remainingFraction":0.1}]}
+            ],"description":"fixture"}}
+            """ : "{\"code\":\"unauthenticated\"}"
+            try? client.write(contentsOf: Data("""
+            HTTP/1.1 \(isAllowed ? "200 OK" : "401 Unauthorized")\r
+            Content-Type: application/json\r
+            Content-Length: \(body.utf8.count)\r
+            Connection: close\r
+            \r
+            \(body)
+            """.utf8))
+        }
+    }
+}
+
+// MARK: - Refresh cost
+
+extension UsageKunCoreCheck {
+    static func checkIncrementalLogReader() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("UsageKunCoreCheck-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var reader = IncrementalJSONLReader<Int>(key: "usage")
+        var decoded = 0
+        func read() -> [Int] {
+            decoded = 0
+            return reader.rows(in: file) { object in
+                decoded += 1
+                return object["usage"] as? Int
+            }
+        }
+        func append(_ text: String) {
+            let handle = try! FileHandle(forWritingTo: file)
+            try! handle.seekToEnd()
+            try! handle.write(contentsOf: Data(text.utf8))
+            try! handle.close()
+        }
+
+        expect(read().isEmpty, "a missing log should have no rows")
+        // The middle row is larger than the read buffer and has no usage.
+        let conversation = "{\"text\":\"\(String(repeating: "x", count: 3_000_000))\"}"
+        try! Data("{\"usage\":1}\n\(conversation)\n{\"text\":\"\\\"usage\\\"\"}\n{\"usage\":2}\n".utf8).write(to: file)
+        expect(read() == [1, 2] && decoded == 2, "only rows with usage should be decoded")
+        expect(read() == [1, 2] && decoded == 0, "an unchanged log must not be decoded again")
+        append("{\"usage\":3}\n{\"usa")
+        expect(read() == [1, 2, 3] && decoded == 1, "only the appended row should be decoded")
+        append("ge\":4}")
+        expect(read() == [1, 2, 3, 4], "a complete final row counts before its newline arrives")
+        append("\n{\"usage\":5}\n")
+        expect(read() == [1, 2, 3, 4, 5], "a final row must not be counted twice once its newline arrives")
+
+        // Claude Code can cut rows off the end and continue in the same file.
+        let handle = try! FileHandle(forWritingTo: file)
+        try! handle.truncate(atOffset: 0)
+        try! handle.write(contentsOf: Data("{\"usage\":7}\n\(conversation)\n\(conversation)\n{\"usage\":8}\n".utf8))
+        try! handle.close()
+        expect(read() == [7, 8], "a log rewritten in place should be read again from the start")
+        try! Data("{\"usage\":9}\n".utf8).write(to: file, options: .atomic)
+        expect(read() == [9], "a replaced log should be read again from the start")
+        reader.retain([])
+        expect(read() == [9] && decoded == 1, "a forgotten log should be read again")
+    }
+
+    @MainActor
+    static func checkLocalLogsReadOnlyNewRows(now: Date) async {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("UsageKunCoreCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let projects = home.appendingPathComponent(".claude/projects/fixture")
+        let sessions = home.appendingPathComponent(".codex/sessions")
+        let stamp = ISO8601DateFormatter().string(from: now.addingTimeInterval(-60))
+        func claudeRow(_ id: Int) -> String {
+            "{\"timestamp\":\"\(stamp)\",\"requestId\":\"r\(id)\",\"sessionId\":\"s\",\"message\":{\"id\":\"m\(id)\",\"usage\":{\"input_tokens\":200000}}}\n"
+        }
+        func codexRow(_ used: Int, after seconds: TimeInterval) -> String {
+            let time = ISO8601DateFormatter().string(from: now.addingTimeInterval(seconds - 60))
+            return "{\"timestamp\":\"\(time)\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"primary\":{\"used_percent\":\(used),\"window_minutes\":300,\"reset_after_seconds\":3600}}}}\n"
+        }
+        let claudeLog = projects.appendingPathComponent("a.jsonl")
+        let codexLog = sessions.appendingPathComponent("a.jsonl")
+        for folder in [projects, sessions] {
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try! Data(claudeRow(1).utf8).write(to: claudeLog)
+        try! Data(codexRow(10, after: 0).utf8).write(to: codexLog)
+
+        let service = LocalLogUsageService(home: home, calibrationStore: ClaudeCalibrationStore(fileURL: home.appendingPathComponent("c.json")))
+        service.claudePlanOverride = "pro"
+        let first = await service.snapshots(now: now)
+        expectClose(first.first { $0.provider == .claude }?.percent, 90, "the first read should count existing Claude rows")
+        let codex = first.first { $0.provider == .codex }
+        expectClose(codex?.percent, 90, "the first read should use the existing Codex limit")
+        expect(codex?.resetAt == now.addingTimeInterval(3540), "a relative reset should count from when it was logged")
+
+        for (log, text) in [(claudeLog, claudeRow(1) + claudeRow(2)), (codexLog, codexRow(40, after: 30))] {
+            let handle = try! FileHandle(forWritingTo: log)
+            try! handle.seekToEnd()
+            try! handle.write(contentsOf: Data(text.utf8))
+            try! handle.close()
+        }
+        let second = await service.snapshots(now: now)
+        expectClose(second.first { $0.provider == .claude }?.percent, 80, "appended Claude rows should count once each")
+        expectClose(second.first { $0.provider == .codex }?.percent, 60, "an appended Codex limit should replace the older one")
+
+        try! FileManager.default.removeItem(at: claudeLog)
+        let third = await service.snapshots(now: now)
+        expect(third.first { $0.provider == .claude }?.percent == nil, "a deleted log must stop counting")
+    }
+
+    /// The menu bar froze while logs were parsed on the main thread.
+    @MainActor
+    static func checkRefreshKeepsMainThreadFree(now: Date) async {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("UsageKunCoreCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        do {
+            try writeClaudeFixture(home: home, now: now)
+        } catch {
+            expect(false, "test Claude fixture should be writable: \(error)")
+        }
+        var mainThreadRan = false
+        Task { @MainActor in mainThreadRan = true }
+        _ = await LocalLogUsageService(home: home).snapshots(now: now, providers: [.claude])
+        expect(mainThreadRan, "reading local logs must leave the main thread free for clicks")
+
+        let readOnMainThread = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let official = CLIOAuthUsageService(
+            home: home,
+            session: OfflineProvider.session(),
+            keychainWait: .seconds(5),
+            readKeychain: { _ in
+                let isMain = Thread.isMainThread
+                readOnMainThread.withLock { $0 = isMain }
+                return .missing
+            }
+        )
+        _ = await official.claudeSnapshot(now: now)
+        expect(readOnMainThread.withLock { $0 } == false, "a Keychain prompt must not block the main thread")
+    }
+
+    /// What the app does with each answer to macOS's Keychain dialog. The answers and the
+    /// sign-ins are made up, so this opens no dialog and changes no permission.
+    @MainActor
+    static func checkKeychainAnswers(now: Date) async {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("UsageKunCoreCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        func signIn(_ token: String) -> Data {
+            Data("{\"claudeAiOauth\":{\"accessToken\":\"\(token)\"}}".utf8)
+        }
+        let configStore = AppConfigStore(configURL: home.appendingPathComponent("config.json"))
+        var config = AppConfig(codexProviderEnabled: false, antigravityProviderEnabled: true)
+        config.claudeOfficialUsageEnabled = true
+        do {
+            try writeClaudeFixture(home: home, now: now)
+            try signIn("from-file").write(to: home.appendingPathComponent(".claude/.credentials.json"))
+            try configStore.save(config)
+        } catch {
+            expect(false, "test sign-in fixture should be writable: \(error)")
+        }
+        let antigravity = antigravitySummary("""
+        {"bucketId":"gemini-5h","remainingFraction":0.4},{"bucketId":"gemini-weekly","remainingFraction":0.8}
+        """, now: now)!
+
+        let dialogs = OSAllocatedUnfairLock(initialState: 0)
+        func service(
+            waiting wait: Duration = .seconds(5),
+            _ answer: @escaping @Sendable () -> KeychainAnswer
+        ) -> CompositeUsageService {
+            dialogs.withLock { $0 = 0 }
+            OfflineProvider.authorizations.withLock { $0 = [] }
+            return CompositeUsageService(
+                configStore: configStore,
+                localLogService: LocalLogUsageService(
+                    home: home,
+                    calibrationStore: ClaudeCalibrationStore(fileURL: home.appendingPathComponent("calibration.json"))
+                ),
+                cliOAuthService: CLIOAuthUsageService(
+                    home: home,
+                    session: OfflineProvider.session(),
+                    keychainWait: wait,
+                    readKeychain: { _ in
+                        dialogs.withLock { $0 += 1 }
+                        return answer()
+                    }
+                ),
+                antigravitySnapshot: { _ in antigravity }
+            )
+        }
+        func claude(_ service: CompositeUsageService) async -> UsageSnapshot {
+            let snapshots = await service.snapshots(now: now)
+            expect(snapshots.map(\.provider) == [.claude, .antigravity] && snapshots.last == antigravity,
+                   "no Keychain answer may affect the other providers")
+            return snapshots[0]
+        }
+        func expectEstimate(_ snapshot: UsageSnapshot, because reason: String) {
+            expect(snapshot.localLabel == "Local estimate" && snapshot.percentDisplay.hasPrefix("~"),
+                   "a local estimate must be marked as one")
+            expect(UsageStore.menuBarEntries(snapshots: [snapshot]).first?.text.hasPrefix("C~") == true,
+                   "a local estimate must be marked in the menu bar")
+            expect(snapshot.message?.hasPrefix("Official sync unavailable: \(reason)") == true,
+                   "the card should first say why the official value is missing")
+        }
+        func expectOfficial(_ snapshot: UsageSnapshot, signIn token: String) {
+            expect(snapshot.localLabel == nil && snapshot.percentDisplay == "70%",
+                   "an official value must not be marked as local")
+            expect(UsageStore.menuBarEntries(snapshots: [snapshot]).first?.text == "C70",
+                   "an official value must not be marked as local in the menu bar")
+            expect(OfflineProvider.authorizations.withLock { $0 } == ["Bearer \(token)"],
+                   "official usage should be requested once, with the expected sign-in")
+        }
+
+        // Not answered yet, then allowed.
+        let answered = DispatchSemaphore(value: 0)
+        let allowed = KeychainAnswer.item(signIn("from-keychain"))
+        let slow = service(waiting: .milliseconds(200)) {
+            answered.wait()
+            return allowed
+        }
+        for _ in 0..<2 {
+            expectEstimate(await claude(slow), because: "macOS is asking for Keychain access")
+        }
+        expect(dialogs.withLock { $0 } == 1, "an open Keychain dialog must not be shown a second time")
+        expect(OfflineProvider.authorizations.withLock { $0 }.isEmpty, "nothing may be sent before the user answers")
+        answered.signal()
+        expectOfficial(await claude(slow), signIn: "from-keychain")
+        expect(dialogs.withLock { $0 } == 1, "the answer should be used by the next refresh")
+
+        // Allowed straight away.
+        expectOfficial(await claude(service { allowed }), signIn: "from-keychain")
+
+        // Denied.
+        let refused = service { .denied }
+        for _ in 0..<2 {
+            expectEstimate(await claude(refused), because: "Keychain access was denied")
+        }
+        expect(dialogs.withLock { $0 } == 1, "a refusal must not bring the dialog back")
+        expect(OfflineProvider.authorizations.withLock { $0 }.isEmpty, "a refused sign-in must not be taken from a file")
+        for isOn in [false, true] {
+            config.claudeOfficialUsageEnabled = isOn
+            try! configStore.save(config)
+            let snapshot = await claude(refused)
+            expect(snapshot.localLabel == "Local estimate", "a refusal should keep the local estimate")
+            expect(dialogs.withLock { $0 } == (isOn ? 2 : 1), "only turning official usage off and on may ask again")
+        }
+
+        // No Keychain item, as on older installs that keep the sign-in in a file.
+        expectOfficial(await claude(service { .missing }), signIn: "from-file")
+
+        // The Keychain could not be asked, for example because it is locked.
+        let locked = service { .unavailable }
+        for _ in 0..<2 {
+            expectEstimate(await claude(locked), because: "The Keychain is not available")
+        }
+        expect(dialogs.withLock { $0 } == 2, "a locked Keychain should be tried again")
+        expect(OfflineProvider.authorizations.withLock { $0 }.isEmpty, "a locked Keychain must not be worked around")
+    }
+}
+
+/// Answers every request from memory, so no check can reach a provider.
+private final class OfflineProvider: URLProtocol {
+    static let authorizations = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProvider.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let authorization = request.value(forHTTPHeaderField: "Authorization") ?? ""
+        Self.authorizations.withLock { $0.append(authorization) }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"five_hour":{"utilization":30},"seven_day":{"utilization":20}}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor

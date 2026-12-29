@@ -11,23 +11,23 @@ struct SettingsView: View {
             VStack(spacing: 12) {
                 SettingsSection(title: "Providers", subtitle: "show / hide") {
                     ToggleRow(
-                        title: "Claude",
-                        caption: "Show Claude usage in the menu bar, popover, and desktop meter.",
-                        isOn: configBinding(\.claudeProviderEnabled)
-                    )
-
-                    Divider().overlay(AppTheme.barTrack)
-
-                    ToggleRow(
                         title: "Codex",
                         caption: "Show Codex usage in the menu bar, popover, and desktop meter.",
                         isOn: configBinding(\.codexProviderEnabled)
                     )
 
                     Divider().overlay(AppTheme.barTrack)
+
                     ToggleRow(
-                        title: "Gemini (Antigravity)",
-                        caption: "When enabled, read Gemini quota from the running Antigravity IDE on this Mac. Tokens are never saved or logged; missing values stay unknown.",
+                        title: "Claude",
+                        caption: "Show Claude usage in the menu bar, popover, and desktop meter.",
+                        isOn: configBinding(\.claudeProviderEnabled)
+                    )
+
+                    Divider().overlay(AppTheme.barTrack)
+                    ToggleRow(
+                        title: "Antigravity",
+                        caption: "Read the 5-hour and weekly limits for Gemini Models from View Usage in the running Antigravity IDE. Missing values stay unknown. Tokens are never saved or logged.",
                         isOn: configBinding(\.antigravityProviderEnabled)
                     )
 
@@ -60,7 +60,7 @@ struct SettingsView: View {
 
                     ToggleRow(
                         title: "Compact menu numbers",
-                        caption: "Show percentages as C (Claude), X (Codex), and G (Gemini in Antigravity).",
+                        caption: "Show percentages as X (Codex), C (Claude), and \(UsageProvider.antigravity.mark) (\(UsageProvider.antigravity.displayName)). ~ marks a local value, not an official one.",
                         isOn: configBinding(\.menuBarShowsNumbers)
                     )
 
@@ -95,17 +95,17 @@ struct SettingsView: View {
 
                 SettingsSection(title: "Official usage", subtitle: "CLI sign-in") {
                     ToggleRow(
-                        title: "Claude official usage",
-                        caption: "Use the Claude Code sign-in (Keychain) to fetch the exact numbers /usage shows. macOS asks for Keychain access once.",
-                        isOn: configBinding(\.claudeOfficialUsageEnabled)
+                        title: "Codex official usage",
+                        caption: "Use the Codex sign-in (~/.codex/auth.json) to fetch live rate limits from ChatGPT.",
+                        isOn: configBinding(\.codexOfficialUsageEnabled)
                     )
 
                     Divider().overlay(AppTheme.barTrack)
 
                     ToggleRow(
-                        title: "Codex official usage",
-                        caption: "Use the Codex sign-in (~/.codex/auth.json) to fetch live rate limits from ChatGPT.",
-                        isOn: configBinding(\.codexOfficialUsageEnabled)
+                        title: "Claude official usage",
+                        caption: "Use the Claude Code sign-in (Keychain) to fetch the exact numbers /usage shows. macOS asks for Keychain access once.",
+                        isOn: configBinding(\.claudeOfficialUsageEnabled)
                     )
 
                     SettingsNote(

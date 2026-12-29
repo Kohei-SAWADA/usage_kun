@@ -37,7 +37,7 @@ Settings are stored in:
 ~/Library/Application Support/usage_kun/config.json
 ```
 
-Claude Code credentials remain in the Keychain item created by Claude Code itself. usage-kun reads that item only when official Claude sync is enabled.
+Claude Code credentials remain in the Keychain item created by Claude Code itself. usage-kun reads that item only when official Claude sync is enabled. If you deny the macOS Keychain prompt, usage-kun does not look for the sign-in anywhere else, and does not ask again until you turn official Claude sync off and on or restart the app.
 
 ## Endpoint Stability
 
@@ -45,7 +45,7 @@ Some integrations rely on provider endpoints and local CLI file formats that may
 
 ## Optional Gemini (Antigravity) quota
 
-When enabled in Settings, usage_kun discovers the current user's running Antigravity language server and reads quota over a loopback connection. Its ephemeral CSRF credential stays in memory and is never saved or logged. This integration does not send the credential to a remote endpoint. It requires Antigravity to be running and signed in.
+When enabled in Settings, usage_kun discovers the current user's running Antigravity language server and reads quota over a loopback connection. On macOS, its ephemeral CSRF credential is read from that server process's launch arguments or environment; no other environment value is kept. The credential stays in memory and is never saved or logged. This integration does not send the credential to a remote endpoint. It requires Antigravity to be running and signed in.
 
 ## Windows
 
