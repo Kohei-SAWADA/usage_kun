@@ -201,6 +201,11 @@ public struct UsageSnapshot: Identifiable, Equatable, Sendable {
         }
     }
 
+    public var primaryMetricTitle: String {
+        let name = provider == .claude ? "Claude" : provider.displayName
+        return "\(name) \(primaryWindowLabel.lowercased())"
+    }
+
     public var usedDisplay: String {
         guard let used else { return "--" }
 

@@ -108,11 +108,7 @@ struct UsageDashboardView: View {
     }
 
     private var primaryMetricTitle: String {
-        guard let snapshot = primaryMetricSnapshot else {
-            return "Usage left"
-        }
-
-        return "\(shortName(for: snapshot.provider)) 5h"
+        primaryMetricSnapshot?.primaryMetricTitle ?? "Usage left"
     }
 
     private var primaryMetricValue: String {
@@ -140,10 +136,6 @@ struct UsageDashboardView: View {
             selectedTab: router.selectedTab,
             providerCount: AppWindowLayout.enabledProviderCount(in: store.config)
         )
-    }
-
-    private func shortName(for provider: UsageProvider) -> String {
-        provider == .claude ? "Claude" : provider.displayName
     }
 
     private var shouldShowOnboarding: Bool {

@@ -111,12 +111,13 @@ struct UsageKunCoreCheck {
     static func checkDynamicCodexWindows(now: Date) async {
         let week = "{\"used_percent\":29,\"limit_window_seconds\":604800}"
         let short = "{\"used_percent\":10,\"limit_window_seconds\":18000}"
-        for (body, label, weekly) in [
-            ("\"primary_window\":\(week)", "1W", false),
-            ("\"primary_window\":null,\"secondary_window\":\(week)", "1W", false),
-            ("\"primary_window\":\(short),\"secondary_window\":\(week)", "5H", true),
-            ("\"primary_window\":\(week),\"secondary_window\":\(short)", "5H", true),
-            ("\"primary_window\":{\"used_percent\":29}", "LIMIT", false)
+        for (body, label, heading, weekly) in [
+            ("\"primary_window\":\(week)", "1W", "Codex 1w", false),
+            ("\"primary_window\":null,\"secondary_window\":\(week)", "1W", "Codex 1w", false),
+            ("\"primary_window\":\(short)", "5H", "Codex 5h", false),
+            ("\"primary_window\":\(short),\"secondary_window\":\(week)", "5H", "Codex 5h", true),
+            ("\"primary_window\":\(week),\"secondary_window\":\(short)", "5H", "Codex 5h", true),
+            ("\"primary_window\":{\"used_percent\":29}", "LIMIT", "Codex limit", false)
         ] {
             let data = Data("{\"rate_limit\":{\(body)}}".utf8)
             guard let reading = CLIOAuthUsageService.parseCodexWhamUsage(data: data, now: now) else {
@@ -125,6 +126,7 @@ struct UsageKunCoreCheck {
             let snapshot = CLIOAuthUsageService.makeSnapshot(provider: .codex, reading: reading,
                 now: now, source: "fixture", detail: "fixture")
             expect(snapshot.primaryWindowLabel == label, "Codex label must match duration: \(label)")
+            expect(snapshot.primaryMetricTitle == heading, "Codex popover heading should be \(heading)")
             expect((snapshot.weekly != nil) == weekly, "weekly-only must not duplicate its bar")
             expectClose(snapshot.percent, label == "5H" ? 90 : 71, "selected window quota must match label")
         }
@@ -138,6 +140,7 @@ struct UsageKunCoreCheck {
             let result = await LocalLogUsageService(home: home).snapshots(now: now)
             let codex = result.first { $0.provider == .codex }
             expect(codex?.primaryWindowLabel == "1W", "local weekly-only \(slot) must show 1W")
+            expect(codex?.primaryMetricTitle == "Codex 1w", "local weekly-only quota needs a weekly heading")
             expectClose(codex?.percent, 71, "local weekly-only quota must be preserved")
             expect(codex?.localLabel == "Local log" && codex?.percentDisplay == "~71%", "a logged Codex value must be marked as local")
         }
@@ -170,6 +173,8 @@ struct UsageKunCoreCheck {
         try? configStore.save(AppConfig(claudeProviderEnabled: false))
         let codexOnly = await service.snapshots(now: now)
         expect(codexOnly.map(\.provider) == [.codex], "unchecked Claude should be hidden")
+        expect(codexOnly.first?.primaryMetricTitle == "Codex limit" && codexOnly.first?.percentDisplay == "--%",
+               "missing Codex quota should show neither a guessed duration nor a percentage")
 
         try? configStore.save(AppConfig(claudeProviderEnabled: false, codexProviderEnabled: false))
         let none = await service.snapshots(now: now)
