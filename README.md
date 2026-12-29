@@ -47,9 +47,7 @@ This project is not affiliated with, endorsed by, or sponsored by OpenAI, Anthro
 
 ## Downloads
 
-The [.NET 10 LTS Windows x64 preview](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1) is available separately. The default download below remains the previous Windows build; its bundled .NET 8 runtime is out of support. Mac downloads are unchanged.
-
-The previous stable Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11), rebuilt from the matching Windows source and checked on Windows. The macOS release remains [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4). Login startup preserves existing off choices. The Windows v0.4.3 quota accuracy fixes remain included. Windows supports Intel / AMD x64 PCs; macOS supports Apple Silicon. Windows ARM remains unsupported.
+The current Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11), rebuilt from the matching Windows source and checked on Windows. The macOS release remains [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4). Login startup preserves existing off choices. The Windows v0.4.3 quota accuracy fixes remain included. Windows supports Intel / AMD x64 PCs; macOS supports Apple Silicon. Windows ARM remains unsupported.
 
 Choose the current download for your platform:
 
@@ -66,7 +64,7 @@ Setup: [Windows](#install-on-windows) / [macOS](#install-from-the-release-zip) /
 
 The screenshots below show an earlier macOS version with Codex and Claude. The current version also supports Gemini (Antigravity).
 
-Windows **0.4.7** introduced explicit sync approval. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes a matching Windows source ZIP, source input hashes, package checksums, and build manifest. See [Windows build provenance](docs/windows-build-v0.4.7.json). Initial checked selections do not authorize reading sources or credentials, or making requests: choose **Start sync** in Settings and save approval first. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release).
+Windows **0.4.7** includes the latest sync-approval changes. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes a matching Windows source ZIP, source input hashes, package checksums, and build manifest. See [Windows build provenance](docs/windows-build-v0.4.7.json). Initial checked selections do not authorize reading sources or credentials, or making requests: choose **Start sync** in Settings and save approval first. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release).
 
 ## Screenshots
 
@@ -98,7 +96,7 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 
 ## Features
 
-- Native macOS menu bar app built with SwiftPM, AppKit, and SwiftUI, and native Windows system-tray app built with .NET 10 and WPF
+- Native macOS menu bar app built with SwiftPM, AppKit, and SwiftUI, and native Windows system-tray app built with .NET 8 and WPF
 - Compact macOS menu bar popover and Windows tray controls
 - Optional pinned desktop widget on macOS and draggable floating meter on Windows
 - Duration-aware Codex quota labels, including weekly-only plans, plus Claude Code quota bars
@@ -116,7 +114,7 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 - Intel Mac users can build from source.
 - For official Claude / Codex sync: an existing CLI sign-in on the same OS where usage-kun runs
 - For Gemini: the Antigravity IDE running and signed in under the same OS user; enable Gemini in usage-kun Settings
-- Source builds only: Swift 6 or newer and Xcode Command Line Tools on macOS; .NET 10 SDK on Windows
+- Source builds only: Swift 6 or newer and Xcode Command Line Tools on macOS; .NET 8 SDK on Windows
 
 ## Quick Start
 
@@ -152,6 +150,18 @@ xattr -d com.apple.quarantine /Applications/UsageKun.app
 ```
 
 If you prefer not to trust a downloaded binary at all, build it yourself from source below — the result is identical and needs no Gatekeeper approval.
+
+### Troubleshooting: macOS menu-bar item missing after launch
+
+If `usage` does not appear in the menu bar at the top of the screen after opening `UsageKun.app`, it may be hidden by a crowded menu bar even though the app is running. Check the following in order:
+
+**1. Check that it is running:** Open Activity Monitor and search for `usage_kun`. If it is not listed, open `UsageKun.app` again. If the process still does not appear, the problem may be something other than menu-bar crowding.
+
+**2. Make room in the menu bar:** In System Settings, open Menu Bar and temporarily turn off the display of unneeded items. For example, hide Spotlight, Wi-Fi, Battery, and Text Input, then check whether `usage` appears. The names and locations of these settings can differ by macOS version.
+
+**3. Reposition it:** Once `usage` appears, hold the Command key and drag `usage` toward the right side of the menu bar to a visible position.
+
+**4. Restore and check:** Restore the items you temporarily hid to their previous settings and check that `usage` is still visible. Click `usage` to make sure the usage view opens.
 
 ### Install On Windows
 
