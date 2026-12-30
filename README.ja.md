@@ -15,9 +15,13 @@ macOS 14以降、Windows 10/11のIntel/AMD x64に対応。Windows ARMは非対�
 
 ## デモ
 
-![macOS上のusage-kunのメニューバー小窓・デスクトップメーター・サービス表示切替](assets/promo/usage-kun-demo-v2.gif)
+<p align="center">
+  <img src="assets/promo/usage-kun-demo-v2.gif" alt="macOS 版で Usage と Settings を切り替え、Antigravity のチェック欄と固定メーターの更新ボタンを示すデモ" width="860">
+</p>
 
-このMacで実際に収録した映像を編集し、メニューバー小窓のUsage・Settingsタブ、デスクトップメーターの実表示、サービス表示切替を紹介しています。表示値にはClaudeの空ログ時の代替表示など、ローカルログの推定が含まれる場合があります。確認時にはAntigravityがインストール済みでも起動していなかったため、Geminiの残量取得は収録していません。IDEの起動・ログイン・トークン設定は行っていません。Windowsの操作も映像に含みません。
+[macOS 版のスクリーンショット](#スクリーンショット) 3 枚から作成した GIF です。固定メーターで Codex、Claude Code、Antigravity の残量をまとめて確認できます。Claude Code の残量に付いた `~` は、ローカルログからの推定値を示します。
+
+[Antigravity の残量が更新されない、または `?` が表示される場合の対処法](#antigravity-の残量を再取得する)
 
 ## 主な機能
 
@@ -66,32 +70,17 @@ Windows **0.4.7** は最新ソースから再ビルドし、Windows 上でチェ
 
 ## スクリーンショット
 
-usage-kun は、作業画面の邪魔をせずに常に見えることを意識しています。macOS 右上のメニューバーアイコンをクリックすると popover が開き、左上には固定ホームメーターを表示できます。Settings > Providers で Codex、Claude、Gemini（Antigravity）の表示を個別に切り替えられます。Windows ではシステムトレイと移動可能なフローティングメーターから確認できます。
-
-以下は Codex と Claude を表示した macOS 版の画像です。設定画面の画像は Gemini 追加前のもので、現在は Gemini（Antigravity）の項目もあります。
+macOS の固定メーターには、各サービスの残量とリセットまでの時間が表示されます。Antigravity の **5H** は Gemini の 5 時間枠、**1W** は週間枠です。
 
 <p align="center">
-  <img src="assets/screenshots/menu-bar-popover.png" alt="macOS 右上のメニューバーアイコンから開いた Codex と Claude Code の使用量 popover。" width="420">
+  <img src="assets/screenshots/pinned-desktop-meter.png" alt="固定メーターに Codex は 70%、Claude Code は推定 100%、Antigravity は両方の枠で 100% と表示。歯車の隣に更新ボタンがあります。" width="740">
 </p>
 
-<p align="center">
-  <em>macOS 右上のメニューバーアイコンから開く app 画面。</em>
-</p>
+メニューバーの **usage** をクリックすると、**Usage** タブで各サービスの残量と取得元を確認できます。表示するサービスは **Settings > Providers** で個別に選べます。
 
 <p align="center">
-  <img src="assets/screenshots/pinned-desktop-meter.png" alt="macOS デスクトップ左上に表示された Codex と Claude Code の固定ホームメーター。" width="420">
-</p>
-
-<p align="center">
-  <em>PC ホーム画面の左上に表示する固定ホームメーター。</em>
-</p>
-
-<p align="center">
-  <img src="assets/screenshots/settings-providers.png" alt="Codex だけ、Claude だけ、または両方に切り替える provider checkbox つき Settings 画面。" width="420">
-</p>
-
-<p align="center">
-  <em>Settings の provider checkbox で Codex だけ / Claude だけ / 両方を切り替えられます。</em>
+  <img src="assets/screenshots/menu-bar-popover.png" alt="Codex の公式 API から取得した週間枠の残量と、ローカルログから推定した Claude Code の 5 時間枠の残量を表示する Usage タブ" width="372">
+  <img src="assets/screenshots/settings-providers.png" alt="Settings タブの Providers 欄で Codex、Claude、Antigravity のすべてにチェックが入った状態" width="361">
 </p>
 
 ## 機能
@@ -175,19 +164,28 @@ download した binary をそもそも信頼したくない場合は、下記の
 
 ### Gemini（Antigravity）を有効にする
 
-対象は **Antigravity IDE の Models & Usage > Gemini Models** に表示される 5 時間・1 週間の残量です。Gemini アプリや Gemini API の利用料金を表示する機能ではありません。初期状態では無効です。
+対象は Antigravity IDE の **Gemini Models** に表示される 5 時間枠と週間枠の残量です。Gemini アプリや Gemini API の利用料金を表示する機能ではありません。初期状態では無効です。
 
-1. usage-kun と同じ OS・ユーザーで Antigravity IDE を起動し、サインインします。Antigravity は開いたままにしてください。
+1. usage-kun と同じ OS ユーザーでスタンドアロン版の Antigravity IDE を起動し、サインインしたまま開いておきます。
 2. usage-kun の **Settings** を開き、お使いの OS に合わせて設定します。
 
 | 環境 | 有効にする項目 |
 | --- | --- |
-| macOS | **Providers > Gemini (Antigravity)** をオンにします。変更は自動で保存されます。 |
+| macOS | **Providers > Antigravity**（バージョンによっては **Gemini (Antigravity)**）をオンにします。変更は自動で保存されます。 |
 | Windows（0.4.7） | **Providers > Show Gemini (Antigravity)** をオンにし、**Sync sources > Read Gemini quota from Antigravity** を確認して **Start sync** で承認を保存します。**Save** だけでは同期を承認しません。 |
 
 3. usage-kun の更新ボタン（Windows はトレイメニューの **Refresh now** も利用可）を押して残量を確認します。
 
-取得できない場合は、Antigravity の **Models & Usage** を開いて Gemini の残量が表示されることを確認し、もう一度更新してください。取得できない値は不明のまま表示し、残量 0% として扱いません。Antigravity の認証トークンを usage-kun に入力する必要はありません。
+#### Antigravity の残量を再取得する
+
+Antigravity の残量が更新されない、またはメニューバーに `?` が表示される場合は、次の順に操作してください。
+
+1. **スタンドアロン版の Antigravity IDE** を起動し、サインインした状態で開いておきます。
+2. **usage-kun** の固定メーター右上で、歯車の左隣にある **更新ボタン（↻）** を押します。Windows ではトレイメニューの **Refresh now** を選びます。
+
+これで 5 時間枠と週間枠の残量を再取得します。表示が戻らない場合は、Antigravity の **View Usage** または **Models & Usage** で **Gemini Models** の残量を確認し、usage-kun でもう一度更新してください。
+
+表示中のほかのサービスで残量を取得できないときも `?` が出ることがあります。`?` は残量が不明という意味で、0% を示すものではありません。Antigravity の認証トークンを usage-kun に入力する必要はありません。
 
 ### ソースから実行
 

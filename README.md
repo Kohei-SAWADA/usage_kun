@@ -15,9 +15,13 @@ macOS 14+; Windows 10/11 on Intel/AMD x64. Windows ARM is unsupported. The macOS
 
 ## Demo
 
-![Actual usage-kun menu-bar popover, desktop meter, and provider controls on macOS](assets/promo/usage-kun-demo-v2.gif)
+<p align="center">
+  <img src="assets/promo/usage-kun-demo-v2.gif" alt="macOS demo showing the Usage and Settings tabs, the Antigravity checkbox, and the Refresh button on the pinned meter." width="860">
+</p>
 
-Edited from real recordings on this Mac: the menu-bar popover's Usage and Settings tabs, desktop-meter readings, and provider display controls. Displayed values can include a local-log estimate, including Claude's empty-log fallback. Antigravity was installed but not running during the check, so Gemini quota fetching is not shown; no IDE launch, sign-in, or token setup was performed. Windows interactions are not shown.
+This animation uses three [macOS screenshots](#screenshots). The meter shows Codex, Claude Code, and Antigravity together. The `~` next to Claude Code’s percentage marks a local estimate.
+
+[How to refresh Antigravity if the meter stops updating or shows `?`](#refresh-antigravity)
 
 ## At a glance
 
@@ -41,7 +45,7 @@ usage-kun is a small, privacy-first macOS menu bar and Windows system-tray app f
 
 It is built as a personal utility: a compact usage meter rather than a full analytics dashboard. On macOS it reads local CLI usage data by default; Windows release 0.4.7 starts reading only after explicit Start sync approval. It can optionally reuse Claude Code / Codex CLI sign-in tokens in read-only mode for official quota numbers. Codex labels follow the actual limit duration, including 5-hour and weekly limits. It does not store, refresh, or log those tokens.
 
-Gemini support reads the 5-hour and weekly quota shown in **Models & Usage > Gemini Models** inside the Antigravity IDE. Enable it in Settings while Antigravity is open and signed in on the same computer. This is Antigravity's Gemini quota, not Gemini app usage or Gemini API billing.
+Gemini support reads the 5-hour and weekly limits shown under **Gemini Models** in the Antigravity IDE. Enable it in Settings while Antigravity is open and signed in on the same computer. This is Antigravity's Gemini quota, not Gemini app usage or Gemini API billing.
 
 This project is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, or any other provider.
 
@@ -64,36 +68,21 @@ For Windows, follow [Install On Windows](#install-on-windows) below. The ZIP inc
 
 Setup: [Windows](#install-on-windows) / [macOS](#install-from-the-release-zip) / [Gemini](#enable-gemini-antigravity).
 
-The screenshots below show an earlier macOS version with Codex and Claude. The current version also supports Gemini (Antigravity).
-
 Windows **0.4.7** introduced explicit sync approval. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes a matching Windows source ZIP, source input hashes, package checksums, and build manifest. See [Windows build provenance](docs/windows-build-v0.4.7.json). Initial checked selections do not authorize reading sources or credentials, or making requests: choose **Start sync** in Settings and save approval first. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release).
 
 ## Screenshots
 
-usage-kun is designed to stay visible without becoming a dashboard. Click the menu bar icon in the top-right of macOS to open the popover, keep the pinned home meter at the top-left of the desktop, and use Settings to choose which of Codex, Claude, and Gemini (Antigravity) to show.
+The pinned macOS meter shows how much quota remains and when it resets. In the Antigravity card, **5H** and **1W** track the five-hour and weekly limits for Gemini.
 
 <p align="center">
-  <img src="assets/screenshots/menu-bar-popover.png" alt="Menu bar popover opened from the top-right macOS icon, showing Codex and Claude Code usage cards with 5-hour and 1-week limits." width="420">
+  <img src="assets/screenshots/pinned-desktop-meter.png" alt="Pinned desktop meter showing Codex at 70%, Claude Code at about 100%, and both Antigravity limits at 100%. The Refresh button is next to the gear." width="740">
 </p>
 
-<p align="center">
-  <em>Menu bar popover opened from the top-right macOS icon.</em>
-</p>
+Click the menu bar icon to see each service’s remaining quota and data source in the **Usage** tab. In **Settings > Providers**, choose which services to display.
 
 <p align="center">
-  <img src="assets/screenshots/pinned-desktop-meter.png" alt="Pinned home meter showing Codex and Claude Code usage at the top-left of the macOS desktop." width="420">
-</p>
-
-<p align="center">
-  <em>Pinned home meter at the top-left of the desktop.</em>
-</p>
-
-<p align="center">
-  <img src="assets/screenshots/settings-providers.png" alt="Settings screen with provider checkboxes for showing only Codex, only Claude, or both." width="420">
-</p>
-
-<p align="center">
-  <em>Settings screen with provider checkboxes for Codex-only, Claude-only, or both-provider display.</em>
+  <img src="assets/screenshots/menu-bar-popover.png" alt="Usage tab showing the weekly Codex quota from the official API and a five-hour Claude Code estimate from local logs." width="372">
+  <img src="assets/screenshots/settings-providers.png" alt="Settings tab with Codex, Claude, and Antigravity checked under Providers." width="361">
 </p>
 
 ## Features
@@ -179,17 +168,28 @@ See the [Windows guide](docs/windows.md) for more setup details and platform lim
 
 ### Enable Gemini (Antigravity)
 
-1. Open Antigravity and sign in on the same OS and user account where usage-kun is running. Keep the IDE open.
-2. In usage-kun, enable Gemini:
+Gemini is off by default.
+
+1. Open the standalone Antigravity IDE under the same OS user account as usage-kun. Sign in and keep the IDE open.
+2. Open **Settings** in usage-kun and enable Gemini for your platform.
 
 | Platform | Settings |
 | --- | --- |
-| macOS | Turn on **Settings > Providers > Gemini (Antigravity)**. This enables both display and quota reading; changes save automatically. |
+| macOS | Turn on **Providers > Antigravity** (called **Gemini (Antigravity)** in some versions). Changes save automatically. |
 | Windows (0.4.7) | Check **Providers > Show Gemini (Antigravity)**, review **Sync sources > Read Gemini quota from Antigravity**, then click **Start sync** to save approval. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release). |
 
-3. Refresh usage-kun. The Gemini card shows the remaining 5-hour and weekly quota from Antigravity's **Models & Usage > Gemini Models**, with reset times when available.
+3. Click **Refresh** in usage-kun to see the remaining 5-hour and weekly quotas and their reset times, when available.
 
-Gemini is off by default. If quota is unavailable, open **Models & Usage** in Antigravity and refresh usage-kun again. Missing values remain unknown; they are not shown as 0% remaining. You do not need to enter Antigravity authentication tokens in usage-kun.
+#### Refresh Antigravity
+
+If Antigravity stops updating or you see `?` in the menu bar, try these steps.
+
+1. Launch the **standalone Antigravity IDE**. Make sure you’re signed in and leave it open.
+2. In **usage-kun**, click **Refresh** (↻) just to the left of the gear in the desktop meter’s upper-right corner. On Windows, choose **Refresh now** from the tray menu.
+
+usage-kun checks both the five-hour and weekly limits again. If a reading is still missing, open **View Usage** or **Models & Usage** in Antigravity, check **Gemini Models**, then click **Refresh** in usage-kun again.
+
+A `?` can also mean another enabled service has no reading. Missing values stay unknown. They don’t mean you’ve run out of quota. You never need to enter an Antigravity token in usage-kun.
 
 ### Run From Source
 
