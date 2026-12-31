@@ -1,18 +1,67 @@
-# providers
+# Usage providers
 
-For current Windows behavior, see [Windows quota accuracy](#windows-quota-accuracy-v043).
-The CLI and local-log sections using macOS paths describe the existing macOS
-implementation; Windows-specific sections call out its different behavior.
+## Windows v0.4.10
+
+Use **Start sync** to approve and save your sources. Only visible providers with enabled sources are queried. Existing approvals and explicit off choices survive an upgrade. See the [Windows guide](windows.md) and [privacy policy](../PRIVACY.md) for setup and data access.
+
+### Claude and Codex
+
+Official sync uses the existing CLI sign-in on this Windows account. Claude reads `%USERPROFILE%\.claude\.credentials.json` and Codex reads `%USERPROFILE%\.codex\auth.json`. If an official read fails, quota remains unknown. Local records could belong to another account.
+
+To use local data for a provider, turn off its official sync and enable **Local CLI logs (.codex / .claude)**.
+
+- Codex compares General quota events in `.codex\logs_2.sqlite` and `.codex\sessions\**\*.jsonl`. It uses the latest eligible event, excluding missing timestamps, events at least 30 minutes old and timestamps more than five minutes ahead. A weekly-only limit stays weekly. A model-specific limit cannot replace General quota.
+- Claude project logs under `.claude\projects` provide token totals and estimated API-equivalent cost. Only official sync can supply Claude subscription percentages and resets on Windows.
+
+### Antigravity CLI
+
+Enable **Show Antigravity** and **Read quota from the official Antigravity CLI**. Install and sign in to the official Windows x64 Antigravity CLI separately. The IDE can stay closed. If you already approved sync with both options enabled, an upgrade can trigger the CLI on the next launch.
+
+The app checks the expected path `%LOCALAPPDATA%\agy\bin\agy.exe` and pinned SHA-512 digest for the supported 1.6.7 build before running a command. An unrecognized build, including an updated CLI, leaves quota unknown. The app never searches `PATH` for another executable.
+
+1. Run `agy login --status` to check the existing session.
+2. On success, run `agy usage --json` to obtain the Gemini five-hour and weekly limits.
+
+The app starts commands directly with a reduced environment, closed standard input and `AGY_CLI_DISABLE_AUTO_UPDATE=true`. A refresh has a 45-second time limit. The app bounds output, discards status text and standard error, and reports diagnostic codes instead of raw CLI output. There is no fallback to the IDE, screen contents or saved reports. The CLI manages its own authentication and network access.
+
+Only Gemini quota in Antigravity is shown. A missing window remains unknown even when the other window has a valid percentage. An explicit zero means exhausted quota. Neither Gemini API billing nor the consumer Gemini app supplies this meter.
+
+### Reading the meter
+
+A `~` marks local estimates. The compact meter uses the lower remaining percentage when both applicable windows are known. A question mark means the combined value is unavailable. Reaching a reset time or the freshness limit makes a reading unknown until fresh data arrives. A reset alone cannot establish a full allowance.
+
+## macOS v0.4.9
+
+The following sections describe the [macOS release](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.9). Official usage sync is opt-in per provider. If a request fails, the app can show a local estimate marked `~`.
+
+### Official usage
+
+Claude uses the `Claude Code-credentials` Keychain item. If it is missing or cannot be parsed as a JSON object, the app can use `~/.claude/.credentials.json`. After three seconds without a response to a Keychain prompt, other providers continue refreshing. A denial blocks file fallback and additional prompts until you toggle official Claude sync off and on or restart the app. Claude reports `five_hour` and `seven_day` utilization and reset times.
+
+Codex uses `~/.codex/auth.json` to obtain the access token and account ID. The app normalizes primary and secondary rate limits, converts used percentages to remaining percentages and preserves weekly-only windows. See [Privacy](../PRIVACY.md) for provider endpoints.
+
+### Local usage
+
+Codex prefers `codex.rate_limits` events in `~/.codex/logs_2.sqlite` and falls back to `token_count` events in `~/.codex/sessions/**/*.jsonl`. Thread records in `~/.codex/state_5.sqlite` supply activity statistics.
+
+Claude reads `~/.claude/projects/**/*.jsonl`, deduplicating usage by `requestId` and `message.id`. A gap of at least five hours starts a new block. The estimate counts input, output and cache writes plus one tenth of cache reads. Official readings can calibrate estimated capacity. Approximate fallback capacities are 2 million weighted tokens for Pro, 10 million for Max 5x and 40 million for Max 20x. These are estimates, and weekly percentages require official data.
 
 ## Gemini in Antigravity (macOS)
 
-Enable **Settings → Providers → Gemini (Antigravity)** to read the running
-Antigravity IDE's **Models & Usage → Gemini Models** quota. This is separate
+Enable **Settings → Providers → Antigravity** to read the running Antigravity
+IDE's **View Usage → Gemini Models** quota. The app shows it as Antigravity
+(`A` in the compact menu). This is separate
 from Gemini API billing and the Gemini consumer app. The option defaults to
 off when loading existing configurations; Codex and Claude choices are preserved.
 
-- The provider discovers the current user's Antigravity language-server process
-  and its listening ports. The local CSRF credential stays in memory.
+- The provider finds the IDE's local server among the current user's processes
+  and sends requests only to a port that same process listens on. The local CSRF
+  credential stays in memory.
+  - Checked with Antigravity IDE 2.10.0: `~/.gemini/bin/agy --hub`, started by
+    `Antigravity IDE.app`. The port is in `--hub-port`; the credential is in
+    `ANTIGRAVITY_SERVER_CSRF_TOKEN`, or `--csrf_token` before `agy` 1.5.2.
+  - Older versions: the app's bundled `language_server_macos_*`.
+  - An `agy` started by another app or in a terminal is ignored.
 - It calls the loopback `RetrieveUserQuotaSummary` RPC with
   `{"request":{},"forceRefresh":true}`, matching the installed Models UI.
   Antigravity handles its own account authentication. UsageKun does not read,
@@ -29,82 +78,17 @@ off when loading existing configurations; Codex and Claude choices are preserved
 - Local requests bypass proxies, refuse redirects, and use an ephemeral session
   without a cookie store or cache. Responses and credentials are not logged.
 - Keep Antigravity IDE open and signed in. If no compatible server or quota is
-  available, the app shows unknown values with instructions to open Models and
-  refresh. It never assumes a reset restored the allowance.
+  available, the app shows unknown values with instructions to check View Usage
+  and refresh. It never assumes a reset restored the allowance.
 
 The local RPC is an internal interface and can change with Antigravity updates.
 The public explanation of the two Gemini windows is in
 [Antigravity's Models documentation](https://www.antigravity.google/docs/models/).
-Windows supports Gemini (Antigravity) from v0.4.1. In Settings, enable both
-**Providers → Show Gemini (Antigravity)** and **Sync sources → Read Gemini quota
-from Antigravity**, then click **Save**. In Windows release 0.4.7, the sync checkbox is initially checked, but reading is blocked until explicit **Start sync** approval is saved; provider display remains off by default. **Save** alone does not grant approval. The public v0.4.4 ZIP retains its existing opt-in settings. Run and sign in to Antigravity
-inside the same Windows user session. See the [Windows guide](windows.md) for
-platform-specific setup and validation limits.
-
-Validation: `swift build`, `swift run UsageKunCoreCheck`, and the optional
-`swift run UsageKunCoreCheck --live-antigravity` (prints quota fields only).
-
-## 公式使用量同期 (CLI sign-in)
-
-初回バナーまたは Settings の `Official usage` でプロバイダごとに opt-in できます。CLI が保存しているサインイントークンを読み取り専用で再利用し、各ベンダー公式の使用量エンドポイントから CLI 表示と同じ数値を取得します。
-
-### Claude
-
-- token: macOS Keychain の `Claude Code-credentials`(なければ `~/.claude/.credentials.json`)
-- endpoint: `GET https://api.anthropic.com/api/oauth/usage`
-- headers: `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20`, `User-Agent: claude-code/<version>`(この UA がないと厳しい 429 バケットに入る)
-- response: `five_hour.utilization` / `five_hour.resets_at`, `seven_day.utilization` / `seven_day.resets_at`
-- 表示: 5 hour left と 7 day left をそれぞれバー表示。weekly が先に尽きる場合は status も weekly に従う
-- Claude Code の `/usage` と同じ数値
-
-### Codex
-
-- token: `~/.codex/auth.json` の `tokens.access_token` と `tokens.account_id`
-- endpoint: `GET https://chatgpt.com/backend-api/wham/usage`
-- headers: `Authorization: Bearer`, `ChatGPT-Account-Id`
-- response: `rate_limits.primary` / `secondary`(`used_percent`, `resets_in_seconds` など。フィールド名のゆれはパーサで正規化)
-- 表示: primary を 5 hour left、secondary を 7 day left としてバー表示。weekly が先に尽きる場合は status も weekly に従う
-- Codex の `/status` と同じ数値
-
-### 安全性
-
-- トークンは更新 (refresh) しない。期限切れなら CLI を一度起動するよう促す
-- トークンは保存・ログ出力しない。送信先は各ベンダーの公式エンドポイントのみ
-- 取得に失敗したらローカルログ推定にフォールバックし、理由をメッセージに表示する
-- どちらも非公開エンドポイントのため、予告なく変わる可能性がある
-
-## Codex ローカルログ
-
-現在の同期方法:
-
-- `~/.codex/logs_2.sqlite`
-- 読む内容: `codex.rate_limits` websocket event の `rate_limits.primary`
-- 表示: General usage limits の `5 hour left`、reset、7 day left
-
-補助的に読む内容:
-
-- `~/.codex/state_5.sqlite`
-- `threads.tokens_used`, `threads.updated_at`
-- 表示補助: 今日のスレッド数、直近5時間/今週 token
-
-ローカルログ連携で読まないもの:
-
-- 認証トークン
-- 会話本文
-
-注意:
-
-- `rate_limits.primary.window_minutes == 300` を 5 hour usage limit として扱います。
-- Codex内部値の `used_percent` は使用済み%なので、UIでは `100 - used_percent` を left% として表示します。
-- `rate_limits.secondary` は 7 day left としてサブ表示します。
-- ライブログがない場合は `~/.codex/sessions/**/*.jsonl` の `token_count` を fallback として読みます。
-- rate limit がまだ出ていない場合だけ、ローカルDBの token 集計を参考値として表示します。
 
 ## Windows quota accuracy (v0.4.3)
 
-This section describes Windows only. The macOS provider implementations and
-their existing behavior are unchanged; the other platform-specific descriptions
-below remain applicable to macOS.
+This section records the behavior and validation scope of v0.4.3. See the
+[Windows guide](windows.md) for the current release.
 
 ### Remaining quota and windows
 
@@ -164,7 +148,7 @@ logs still provide token counts and an API-equivalent cost estimate, clearly
 identified as estimates. They do not establish actual charges or subscription
 quota. Usable quota fields from opt-in official Claude sync are required for a
 Claude percentage. The macOS Claude estimate and calibration behavior described
-below is unchanged.
+above is unchanged.
 
 Codex quotas obtained through a ChatGPT CLI sign-in measure Codex use. They are
 not ordinary ChatGPT chat limits, token-activity totals, credit balances, or API
@@ -205,55 +189,6 @@ authentication is needed for this local source. Missing, unreadable, incompatibl
 or malformed live data falls back to the session logs. Auxiliary statistics in
 `state_5.sqlite` remain macOS-only.
 
-The opt-in official endpoint, account header, and preference order are unchanged:
-a successful official request wins; local quota is used when official sync is
-disabled or fails. The UI shows **remaining** quota (`100 - used_percent`), not
-used quota, and the tray reflects the most constrained available window. Quotas
-are snapshots, not sums of tokens or percentages across sessions. Actual window
-durations determine 5H / 1W / LIMIT labels.
+In v0.4.2, failed official reads could fall back to a local record. Since v0.4.3, failed official reads leave quota unknown. The current Windows release reads local Codex limits only when official Codex sync is off and local logs are enabled.
 
-Event timestamps determine freshness, including subsecond live ordering. Unix
-reset timestamps and ISO 8601 offsets identify absolute instants; relative reset
-delays are anchored to the recorded event, not the time the meter rereads it.
-Automatic refresh and manual refresh keep their existing behavior. Local reset
-expiry handling is unchanged. Live account comparison on a physical Windows
-x64 PC remains unverified; regression checks use synthetic data. The macOS
-provider, display, and configuration implementations are unchanged.
-
-## Claude ローカルログ
-
-現在の同期方法:
-
-- `~/.claude/projects/**/*.jsonl`
-- 読む内容: `message.usage`, `message.model`, `timestamp`, `sessionId`, `requestId`, `message.id`
-- 表示: General usage limits の `5 hour left`、reset、今週の token、概算コスト
-
-ローカルログ連携で読まないもの:
-
-- Claude の認証情報
-- 会話本文の表示や外部送信
-
-5 hour ブロックの算出方法:
-
-- JSONL の `timestamp` を時系列に並べて、5 時間以上のブランクが空いた次のメッセージを新しいブロックの開始点として扱います。
-- ブロックの開始時刻は時単位に切り捨て、そこから 5 時間で `reset` を表します。
-- 同一 API 応答が複数行に記録されるため、`requestId` と `message.id` が両方ある行はこのペアで重複排除します。
-- ブロック内の weighted token は `input + output + cache_creation_input_tokens + cache_read_input_tokens * 0.1` で計算します。`cache_creation_input_tokens` は `ephemeral_5m + ephemeral_1h` と同じ合計値なので二重に加算しません。
-- プランは `~/.claude.json` の `oauthAccount.organizationType` と `oauthAccount.userRateLimitTier` / `oauthAccount.organizationRateLimitTier` から検出します。実際のアカウントでは Max 5x と 20x のどちらも `organizationType` は `claude_max` で、5x/20x の区別は rate-limit tier 文字列 (例: `default_claude_max_20x`) にだけ現れます:
-  - Pro (`claude_pro`) → 2,000,000 weighted tok cap
-  - Max + tier に `5x` → 10,000,000 weighted tok cap
-  - Max + tier に `20x` → 40,000,000 weighted tok cap
-  - Max で tier 不明 → 10,000,000 weighted tok cap (5x 相当を仮定)
-  - Team / Enterprise → 2,000,000 tok から開始し較正に任せます
-  - 未検出時は 2,000,000 tok (Pro 相当) を仮置きします
-- 自動検出が外れる場合は、Settings の「Claude plan」で Pro / Max 5x / Max 20x を手動指定できます (local 推定にのみ影響し、公式同期の数値には影響しません)。
-- 各プランの cap は重複排除後の初期推定値です。公式使用量同期が成功したときは、同時点のローカル weighted 使用量と公式 used% から `~/Library/Application Support/usage_kun/claude_calibration.json` に cap を自動較正します。
-- `left% = 100 - used / cap * 100` を percent として表示します。Codex と同じく 35% 以下で warning、15% 以下で critical 扱いです。
-- weekly cap はローカル推定ではまだ percent 化せず、今週 token の detail として表示します。公式同期が有効な場合は `seven_day` の left% を 7 day バーに表示します。
-
-注意:
-
-- 概算コストは公開価格をもとにした参考値です。
-- 実請求やサブスクリプション残量とは一致しない場合があります。
-- 5 時間ブロックの cap は公開された公式値ではなく、ローカルログから推定した参考値です。実際の Claude Code プラン上限と完全には一致しない場合があります。
-- 手動確認には `swift run UsageKunCoreCheck --claude-estimate` を使い、その直後の Claude Code `/usage` と比べます。大きくずれる場合は公式使用量同期を一度有効にすると自動較正されます。
+Event timestamps determine freshness, including subsecond live ordering. Unix reset timestamps and ISO 8601 offsets identify absolute instants. Relative reset delays are anchored to the recorded event. Regression checks for v0.4.2 used synthetic data.

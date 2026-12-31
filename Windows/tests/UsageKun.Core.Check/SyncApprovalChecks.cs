@@ -73,6 +73,15 @@ internal static class SyncApprovalChecks
                 && antigravity.CredentialDiscoveries == 1 && antigravity.NetworkRequests == 1,
                 "only explicit Start sync allows reads and requests, preserving Codex sync OFF");
             Assert(!configStore.Load().CodexOfficialUsageEnabled, "Start sync must preserve an existing source opt-out");
+            Assert(local.LastProviders == (true, false), "only Codex needs local logs when Claude uses official sync");
+
+            var officialOnly = new AppConfigStore(Path.Combine(root, "official-only.json"));
+            officialOnly.SaveWithSyncApproval(new AppConfig());
+            var officialService = new CompositeUsageService(officialOnly, local, new OfficialFixture(), antigravity);
+            var unavailable = await officialService.SnapshotsAsync(DateTimeOffset.Now);
+            Assert(local.LogReads == 1 && unavailable.Count == 2 &&
+                unavailable.All(snapshot => snapshot.Percent == null && snapshot.LocalLabel == null),
+                "even failed official requests cannot use prior account logs or trigger unnecessary scans");
 
             var allOff = store.Config.Clone();
             allOff.LocalLogEnabled = false;
@@ -186,10 +195,12 @@ internal static class SyncApprovalChecks
     {
         public string ClaudePlanOverride { get; set; } = "auto";
         public int LogReads { get; private set; }
+        public (bool Codex, bool Claude) LastProviders { get; private set; }
         public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now) => SnapshotsAsync(now, true, true);
         public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now, bool codexEnabled, bool claudeEnabled)
         {
             LogReads++;
+            LastProviders = (codexEnabled, claudeEnabled);
             return Task.FromResult<IReadOnlyList<UsageSnapshot>>([]);
         }
     }

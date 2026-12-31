@@ -29,29 +29,34 @@
     <StackPanel>
         <GroupBox Header="Providers" Padding="8">
             <StackPanel>
-                <CheckBox x:Name="ClaudeProviderCheck" Content="Show Claude Code"/>
-                <CheckBox x:Name="CodexProviderCheck" Content="Show Codex" Margin="0,6,0,0"/>
-                <CheckBox x:Name="AntigravityProviderCheck" Content="Show Gemini (Antigravity)" Margin="0,6,0,0"/>
+                <CheckBox x:Name="CodexProviderCheck" Content="Show Codex"/>
+                <CheckBox x:Name="ClaudeProviderCheck" Content="Show Claude Code" Margin="0,6,0,0"/>
+                <CheckBox x:Name="AntigravityProviderCheck" Content="Show Antigravity" Margin="0,6,0,0"/>
             </StackPanel>
         </GroupBox>
 
         <GroupBox Header="Sync sources" Padding="8" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock x:Name="SyncApprovalHelpText" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                <CheckBox x:Name="LocalLogCheck" Content="Local CLI logs (.claude / .codex)"/>
-                <CheckBox x:Name="ClaudeOfficialCheck" Content="Claude usage sync" Margin="0,6,0,0"/>
-                <TextBlock x:Name="ClaudeQuotaHelpText"
-                           Text="Local Claude logs show token totals. Enable Claude usage sync to read remaining quota. Unavailable quota stays unknown."
-                           FontSize="11" Foreground="Gray" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                <CheckBox x:Name="CodexOfficialCheck" Content="Codex usage sync" Margin="0,6,0,0"/>
-                <TextBlock Text="Uses existing Windows CLI sign-ins to read official usage. Tokens are never saved, refreshed, or logged. Sign in to the CLI first."
-                           FontSize="11"
-                           Foreground="Gray"
-                           TextWrapping="Wrap"
-                           Margin="0,6,0,0"/>
-                <CheckBox x:Name="AntigravityUsageCheck" Content="Read Gemini quota from Antigravity" Margin="0,10,0,0"/>
-                <TextBlock Text="Open Antigravity on Windows and sign in. Reads quota from its local service; temporary credentials are never saved or logged. Unavailable quota stays unknown."
-                           FontSize="11" Foreground="Gray" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <StackPanel x:Name="SyncSourcesPanel">
+                    <CheckBox x:Name="LocalLogCheck" Content="Local CLI logs (.codex / .claude)"/>
+                    <TextBlock Text="Turn off a provider’s official sync to use its local logs. Values marked ~ may differ from current account usage."
+                               FontSize="11" Foreground="Gray" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <CheckBox x:Name="CodexOfficialCheck" Content="Codex usage sync" Margin="0,6,0,0"/>
+                    <CheckBox x:Name="ClaudeOfficialCheck" Content="Claude usage sync" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="ClaudeQuotaHelpText"
+                               Text="Local Claude logs show token totals. Enable Claude usage sync to read remaining quota. Unavailable quota stays unknown."
+                               FontSize="11" Foreground="Gray" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <TextBlock Text="Claude and Codex use existing Windows CLI sign-ins. UsageKun never saves, refreshes, or logs tokens."
+                               FontSize="11"
+                               Foreground="Gray"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0"/>
+                    <CheckBox x:Name="AntigravityUsageCheck" Content="Read quota from the official Antigravity CLI" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="AntigravityQuotaHelpText"
+                               Text="The CLI (agy usage --json) uses your existing sign-in. Manual refreshes and checks at the selected interval may contact Google. UsageKun does not start a new sign-in."
+                               FontSize="11" Foreground="Gray" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
             </StackPanel>
         </GroupBox>
 

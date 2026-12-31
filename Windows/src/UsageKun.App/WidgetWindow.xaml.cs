@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
@@ -17,12 +18,26 @@ public partial class WidgetWindow : Window
 
     private readonly UsageStore _store;
     private readonly Action _openSettings;
+    private readonly List<(TextBlock Label, DateTimeOffset ResetAt, bool FromUsageScreen)> _countdowns = [];
+    private IReadOnlyList<UsageSnapshot>? _renderedSnapshots;
 
-    public WidgetWindow(UsageStore store, Action openSettings)
+    public WidgetWindow(UsageStore store, Action openSettings, bool preview = false, bool verify = false)
     {
         _store = store;
         _openSettings = openSettings;
         InitializeComponent();
+        if (preview)
+        {
+            Title = PreviewSession.Title;
+            MeterTitle.Text = "usage · TEST DATA";
+            MeterTitle.FontSize = 13;
+        }
+        else if (verify)
+        {
+            Title = VerifySession.Title;
+            MeterTitle.Text = "usage · LIVE VERIFY";
+            MeterTitle.FontSize = 12;
+        }
         MaxHeight = Math.Max(120, SystemParameters.WorkArea.Height - 48);
         MaxWidth = Math.Max(200, SystemParameters.WorkArea.Width - 32);
 
@@ -76,7 +91,9 @@ public partial class WidgetWindow : Window
     private void OnRefreshClick(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        _ = _store.RefreshAsync();
+        if (_store.IsRefreshing) return;
+        if (_store.Config.SyncApproved) _ = _store.RefreshAsync();
+        else _openSettings();
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
@@ -98,19 +115,27 @@ public partial class WidgetWindow : Window
         ActionLabel.Text = _store.IsRefreshing
             ? "UPDATING"
             : _store.OverallStatus == UsageStatus.Unknown
-              && DisplaySnapshots().Any(snapshot => snapshot.Provider == UsageProvider.Antigravity && snapshot.Status == UsageStatus.Unknown)
+              && _store.Snapshots.Any(snapshot => snapshot.Provider == UsageProvider.Antigravity && snapshot.Status == UsageStatus.Unknown)
                 ? "CHECK"
                 : NextActionLabel(_store.OverallStatus).ToUpperInvariant();
         ActionLabel.Foreground = TintBrush(_store.OverallStatus);
-        RefreshButton.IsEnabled = !_store.IsRefreshing;
+        RefreshMenuItem.IsEnabled = RefreshButton.IsEnabled = !_store.IsRefreshing;
         RefreshButton.Content = _store.IsRefreshing ? "…" : "⟳";
-        RefreshButton.ToolTip = _store.IsRefreshing ? "Refreshing usage…" : "Refresh now";
+        RefreshButton.ToolTip = _store.IsRefreshing ? "Refreshing usage…" :
+            _store.Config.SyncApproved ? "Refresh now" : "Open Settings to start sync";
+        var incomplete = _store.TrayEntries.Any(entry => entry.PercentLeft == null);
         UpdatedText.Text = _store.IsRefreshing
             ? "REFRESHING…"
-            : _store.UpdatedAt is { } updated ? $"UPDATED {updated.ToLocalTime():HH:mm:ss}" : "WAITING FOR USAGE";
+            : _store.UpdatedAt is { } updated ? $"{(incomplete ? "CHECKED" : "UPDATED")} {updated.ToLocalTime():HH:mm:ss}" : "WAITING FOR USAGE";
+        UpdatedText.ToolTip = "Latest check across providers. Hover over a provider for its own time.";
         ErrorText.Text = _store.LastErrorMessage;
         ErrorText.Visibility = string.IsNullOrEmpty(_store.LastErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
 
+        // The refresh-start event changes the controls, not the previous readings.
+        if (_store.IsRefreshing && _store.Snapshots.Count > 0 && ReferenceEquals(_renderedSnapshots, _store.Snapshots))
+            return;
+        _renderedSnapshots = _store.Snapshots;
+        _countdowns.Clear();
         RowsPanel.Children.Clear();
         var first = true;
         foreach (var snapshot in DisplaySnapshots())
@@ -134,33 +159,10 @@ public partial class WidgetWindow : Window
     }
 
     /// Same provider ordering and visibility rules as the macOS desktop meter.
-    private List<UsageSnapshot> DisplaySnapshots()
-    {
-        var config = _store.Config;
-        var result = new List<UsageSnapshot>();
-
-        foreach (var provider in new[] { UsageProvider.Codex, UsageProvider.Claude, UsageProvider.Antigravity })
-        {
-            var enabled = provider switch
-            {
-                UsageProvider.Claude => config.ClaudeProviderEnabled,
-                UsageProvider.Codex => config.CodexProviderEnabled,
-                UsageProvider.Antigravity => config.AntigravityProviderEnabled,
-                _ => false
-            };
-            if (!enabled)
-            {
-                continue;
-            }
-
-            if (_store.Snapshots.FirstOrDefault(snapshot => snapshot.Provider == provider) is { } snapshot)
-            {
-                result.Add(snapshot);
-            }
-        }
-
-        return result;
-    }
+    private IEnumerable<UsageSnapshot> DisplaySnapshots() =>
+        UsageProviderInfo.DisplayOrder.Where(_store.Config.IsProviderEnabled)
+            .Select(provider => _store.Snapshots.FirstOrDefault(snapshot => snapshot.Provider == provider))
+            .OfType<UsageSnapshot>();
 
     private static string NextActionLabel(UsageStatus status) => status switch
     {
@@ -176,6 +178,18 @@ public partial class WidgetWindow : Window
     {
         var accent = AccentBrush(snapshot.Provider);
         var accentColor = ((SolidColorBrush)accent).Color;
+        var antigravity = snapshot.Provider == UsageProvider.Antigravity;
+        var hasReading = snapshot.Percent != null || snapshot.Weekly?.PercentLeft != null;
+        var officialCli = snapshot.IsOfficialCli;
+        var cliReceipt = officialCli && hasReading ? $"Received {LocalInstant(snapshot.UpdatedAt)}" : null;
+        var subtitle = snapshot.LocalLabel is { } label
+            ? $"{snapshot.PrimaryWindowTitle} · {label.ToUpperInvariant()}"
+            : $"{snapshot.PrimaryWindowTitle} PRIMARY";
+        if (officialCli)
+        {
+            subtitle = $"{snapshot.PrimaryWindowLabel} · CLI";
+            if (hasReading) subtitle += " · " + snapshot.UpdatedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        }
 
         var rows = new StackPanel();
 
@@ -226,43 +240,51 @@ public partial class WidgetWindow : Window
         });
         titles.Children.Add(new TextBlock
         {
-            Text = snapshot.Provider == UsageProvider.Antigravity
-                ? $"ANTIGRAVITY · {snapshot.PrimaryWindowTitle}"
-                : $"{snapshot.PrimaryWindowTitle} PRIMARY",
+            Text = subtitle,
             FontFamily = new FontFamily("Consolas"),
             FontSize = 8,
             FontWeight = FontWeights.Black,
-            Foreground = TextFaintBrush,
+            Foreground = officialCli || snapshot.LocalLabel != null ? TextPrimaryBrush : TextFaintBrush,
             Margin = new Thickness(0, 2, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         header.Children.Add(titles);
 
         rows.Children.Add(header);
+        // The two CLI windows are independent. Show a missing limit explicitly
+        // and leave the provider's explanation below the rows.
         rows.Children.Add(LimitLine(
             snapshot.PrimaryWindowLabel,
             snapshot.Percent,
+            snapshot.PercentDisplay,
             snapshot.ResetAt,
-            snapshot.Percent == null ? snapshot.Provider == UsageProvider.Antigravity ? "Unknown" : snapshot.UsedDisplay : null,
+            antigravity ? "Unknown" : snapshot.UsedDisplay,
             accentColor,
             barHeight: 8,
-            isPrimary: true));
+            isPrimary: true,
+            fromUsageScreen: snapshot.IsUsageScreen,
+            cliReceipt: cliReceipt));
 
-        if (snapshot.Weekly is { } weekly)
+        var weekly = snapshot.Weekly ?? (officialCli ? new UsageWindow(null, null) : null);
+        if (weekly != null)
         {
             var weeklyLine = LimitLine(
                 "1w",
                 weekly.PercentLeft,
+                snapshot.WeeklyPercentDisplay,
                 weekly.ResetAt,
-                weekly.Detail,
+                antigravity ? "Unknown" : weekly.Detail,
                 accentColor,
                 barHeight: 4,
-                isPrimary: false);
+                isPrimary: false,
+                fromUsageScreen: snapshot.IsUsageScreen,
+                cliReceipt: cliReceipt);
             weeklyLine.Margin = new Thickness(0, 7, 0, 0);
             rows.Children.Add(weeklyLine);
         }
 
-        if ((snapshot.Percent == null || snapshot.Status is UsageStatus.Unknown or UsageStatus.Error)
+        if ((snapshot.Percent == null || (officialCli && weekly?.PercentLeft == null) ||
+             snapshot.Status is UsageStatus.Unknown or UsageStatus.Error)
             && !string.IsNullOrWhiteSpace(snapshot.Message))
         {
             rows.Children.Add(new TextBlock
@@ -275,6 +297,10 @@ public partial class WidgetWindow : Window
             });
         }
 
+        var sourceNote = officialCli ? " · CLI" :
+            snapshot.LocalLabel == null ? "" : $" · {snapshot.LocalLabel} · Not official";
+        var heading = $"{snapshot.PrimaryMetricTitle} {snapshot.PercentDisplay}{sourceNote}";
+        var timing = cliReceipt ?? $"{(hasReading ? "Updated" : "Checked")} {snapshot.UpdatedAt.ToLocalTime():HH:mm:ss}";
         var result = new Border
         {
             CornerRadius = new CornerRadius(8),
@@ -283,20 +309,32 @@ public partial class WidgetWindow : Window
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10),
             Child = rows,
-            ToolTip = $"{snapshot.Message}\nSource: {snapshot.Source}\nUpdated {snapshot.UpdatedAt.ToLocalTime():HH:mm:ss}"
+            ToolTip = $"{heading}\n{snapshot.Message}\nSource: {snapshot.Source}\n{timing}"
         };
-        AutomationProperties.SetName(result, $"{snapshot.Provider.DisplayName()} {snapshot.PrimaryWindowLabel} {snapshot.PercentDisplay}");
+        AutomationProperties.SetName(result, heading);
         return result;
     }
+
+    internal void UpdateCountdowns(DateTimeOffset now)
+    {
+        foreach (var (label, resetAt, fromUsageScreen) in _countdowns)
+            label.Text = Format.WidgetReset(resetAt, now, fromUsageScreen);
+    }
+
+    private static string LocalInstant(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
 
     private FrameworkElement LimitLine(
         string title,
         double? percent,
+        string percentDisplay,
         DateTimeOffset? resetAt,
         string? detail,
         Color accentColor,
         double barHeight,
-        bool isPrimary)
+        bool isPrimary,
+        bool fromUsageScreen,
+        string? cliReceipt)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(title.Length > 3 ? 35 : 22) });
@@ -318,13 +356,19 @@ public partial class WidgetWindow : Window
 
         if (percent is { } percentValue && double.IsFinite(percentValue) && percentValue is >= 0 and <= 100)
         {
+            var approximate = percentDisplay.StartsWith('~');
+            var used = cliReceipt != null ? Format.CliPercent(100 - percentValue) : Format.Percent(100 - percentValue, approximate);
+            var resetDetail = resetAt is not { } at ? "Unknown" : cliReceipt != null ? LocalInstant(at)
+                : $"{(approximate ? "About " : "")}{at.ToLocalTime():yyyy-MM-dd HH:mm zzz}";
+            grid.ToolTip = $"{title.ToUpperInvariant()} · {percentDisplay} left · {used} used\nReset: {resetDetail}" +
+                (cliReceipt == null ? "" : $"\nCLI · {cliReceipt}");
             var bar = Bar(percentValue, accentColor, barHeight, muted: !isPrimary);
             Grid.SetColumn(bar, 1);
             grid.Children.Add(bar);
 
             var percentText = new TextBlock
             {
-                Text = Format.Percent(percentValue),
+                Text = percentDisplay,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = isPrimary ? 11 : 9,
                 FontWeight = FontWeights.Black,
@@ -339,7 +383,7 @@ public partial class WidgetWindow : Window
 
             var resetText = new TextBlock
             {
-                Text = resetAt is { } reset ? Format.WidgetReset(reset, DateTimeOffset.Now) : "--",
+                Text = Format.WidgetReset(resetAt, DateTimeOffset.Now, fromUsageScreen),
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = isPrimary ? 10 : 9,
                 FontWeight = FontWeights.Bold,
@@ -351,6 +395,7 @@ public partial class WidgetWindow : Window
             };
             Grid.SetColumn(resetText, 3);
             grid.Children.Add(resetText);
+            if (resetAt is { } date) _countdowns.Add((resetText, date, fromUsageScreen));
         }
         else
         {

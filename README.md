@@ -7,27 +7,25 @@
 
 **Monitor Claude Code, Codex & Gemini Usage at a Glance.**
 
-Keep remaining quota and reset times in view from your macOS menu bar or Windows x64 tray. Optional Gemini support reads Antigravity IDE quota, not Gemini app usage or API billing.
+Keep remaining quota and reset times in view from your macOS menu bar or Windows x64 tray. Optional Gemini readings come from Antigravity.
 
-**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.4/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
+**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
 
 macOS 14+; Windows 10/11 on Intel/AMD x64. Windows ARM is unsupported. The macOS app is ad-hoc signed and not notarized; the Windows app is unsigned.
 
 ## Demo
 
 <p align="center">
-  <img src="assets/promo/usage-kun-demo-v2.gif" alt="macOS demo showing the Usage and Settings tabs, the Antigravity checkbox, and the Refresh button on the pinned meter." width="860">
+  <img src="assets/screenshots/macos-v0.4.9/demo.gif" alt="Sample quotas and display options in the Usage and Settings tabs on macOS" width="336">
+  <br>
+  <em>macOS v0.4.9 · Usage and Settings with fictional data.</em>
 </p>
-
-This animation uses three [macOS screenshots](#screenshots). The meter shows Codex, Claude Code, and Antigravity together. The `~` next to Claude Code’s percentage marks a local estimate.
-
-[How to refresh Antigravity if the meter stops updating or shows `?`](#refresh-antigravity)
 
 ## At a glance
 
 - Compact menu bar / system-tray readings and desktop meters.
 - Claude Code and Codex usage, with duration-aware quota labels and reset times.
-- Provider display switches and optional Gemini quota from a running, signed-in Antigravity IDE.
+- Choose which providers to display. Add Gemini with the Antigravity IDE on macOS or the official Antigravity CLI on Windows.
 
 [Full features](#features) · [Data sources](#data-sources) · [Privacy](#privacy-model)
 
@@ -43,46 +41,61 @@ This animation uses three [macOS screenshots](#screenshots). The meter shows Cod
 
 usage-kun is a small, privacy-first macOS menu bar and Windows system-tray app for keeping Codex, Claude, and optional Gemini (Antigravity) usage visible while you work.
 
-It is built as a personal utility: a compact usage meter rather than a full analytics dashboard. On macOS it reads local CLI usage data by default; Windows release 0.4.7 starts reading only after explicit Start sync approval. It can optionally reuse Claude Code / Codex CLI sign-in tokens in read-only mode for official quota numbers. Codex labels follow the actual limit duration, including 5-hour and weekly limits. It does not store, refresh, or log those tokens.
+macOS reads local CLI logs by default. On a fresh Windows install, sync stays paused until you choose **Start sync**. Both platforms can use your existing Claude Code and Codex CLI sign-ins to fetch official quotas. Codex labels follow the actual limit duration, including five-hour and weekly limits.
 
-Gemini support reads the 5-hour and weekly limits shown under **Gemini Models** in the Antigravity IDE. Enable it in Settings while Antigravity is open and signed in on the same computer. This is Antigravity's Gemini quota, not Gemini app usage or Gemini API billing.
+Gemini readings cover Antigravity quota only. Gemini app usage and API billing are outside the scope of this meter. [Refresh Antigravity](#refresh-antigravity) if a reading is missing.
 
 This project is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, or any other provider.
 
 ## Downloads
 
-The [.NET 10 LTS Windows x64 preview](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.8-net10-test.1) is available separately. The default download below remains the previous Windows build; its bundled .NET 8 runtime is out of support. Mac downloads are unchanged.
+| Platform | App ZIP | SHA-256 |
+| --- | --- | --- |
+| Windows 10/11 x64 (Intel / AMD) | [UsageKun-Windows-x64.zip · v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) |
+| macOS 14+ (Apple Silicon) | [UsageKun-macOS.zip · v0.4.9](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip.sha256) |
 
-The previous stable Windows release is [v0.4.7](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) (2026-10-11), rebuilt from the matching Windows source and checked on Windows. The macOS release remains [v0.4.4](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4). Login startup preserves existing off choices. The Windows v0.4.3 quota accuracy fixes remain included. Windows supports Intel / AMD x64 PCs; macOS supports Apple Silicon. Windows ARM remains unsupported.
+**Windows v0.4.10 includes the .NET 10 desktop runtime.** Extract the ZIP and run `UsageKun.exe`. No installer, SDK or separate .NET download is required. GitHub’s **Code > Download ZIP** and **Source code** archives are for developers.
 
-Choose the current download for your platform:
+[Install on Windows](#install-on-windows) · [Update Windows](#if-you-used-the-release-zip-windows) · [Install on macOS](#install-from-the-release-zip) · [Enable Gemini](#enable-gemini-antigravity)
 
-| Platform | ZIP |
-| --- | --- |
-| macOS (Apple Silicon) | [UsageKun-macOS.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.4/UsageKun-macOS.zip) |
-| Windows (Intel / AMD, x64) | [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip) |
-
-Windows v0.4.3 keeps expired, stale, invalid, and unavailable quota unknown instead of assuming 100%. Claude local token totals do not establish subscription quota; enable opt-in authenticated usage sync for a reported quota. Codex quota is separate from ordinary ChatGPT chat limits and API billing. [Windows accuracy changes](docs/release-notes-v0.4.3.md).
-
-For Windows, follow [Install On Windows](#install-on-windows) below. The ZIP includes the .NET runtime; no SDK or separate runtime installation is needed. Download the Windows app ZIP from the table above or **Assets** on the v0.4.7 release page. **Code > Download ZIP** and **Source code** contain development source files.
-
-Setup: [Windows](#install-on-windows) / [macOS](#install-from-the-release-zip) / [Gemini](#enable-gemini-antigravity).
-
-Windows **0.4.7** introduced explicit sync approval. The [v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7) includes a matching Windows source ZIP, source input hashes, package checksums, and build manifest. See [Windows build provenance](docs/windows-build-v0.4.7.json). Initial checked selections do not authorize reading sources or credentials, or making requests: choose **Start sync** in Settings and save approval first. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release).
+[Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.10) · [Release notes](docs/release-notes-v0.4.10.md) · [Windows guide](docs/windows.md) · [Source ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-source-v0.4.10.zip) · [Build record](docs/windows-build-v0.4.10.json)
 
 ## Screenshots
 
-The pinned macOS meter shows how much quota remains and when it resets. In the Antigravity card, **5H** and **1W** track the five-hour and weekly limits for Gemini.
+usage-kun is designed to stay visible without becoming a dashboard. Click the menu bar icon in the top-right of macOS to open the popover, keep the pinned home meter at the top-left of the desktop, and use Settings to choose which of Codex, Claude, and Gemini (Antigravity) to show.
 
 <p align="center">
-  <img src="assets/screenshots/pinned-desktop-meter.png" alt="Pinned desktop meter showing Codex at 70%, Claude Code at about 100%, and both Antigravity limits at 100%. The Refresh button is next to the gear." width="740">
+  <strong>macOS v0.4.9 · Sample screens</strong><br>
+  <img src="assets/screenshots/macos-v0.4.9/usage.png" alt="Popover showing sample Codex and Claude quotas with reset countdowns" width="400">
 </p>
 
-Click the menu bar icon to see each service’s remaining quota and data source in the **Usage** tab. In **Settings > Providers**, choose which services to display.
+<p align="center">
+  <em>Menu bar popover opened from the top-right macOS icon.</em>
+</p>
 
 <p align="center">
-  <img src="assets/screenshots/menu-bar-popover.png" alt="Usage tab showing the weekly Codex quota from the official API and a five-hour Claude Code estimate from local logs." width="372">
-  <img src="assets/screenshots/settings-providers.png" alt="Settings tab with Codex, Claude, and Antigravity checked under Providers." width="361">
+  <img src="assets/screenshots/macos-v0.4.9/single-provider.png" alt="Pinned desktop meter with only Codex enabled" width="312">
+  <img src="assets/screenshots/macos-v0.4.9/desktop.png" alt="Pinned desktop meter showing Codex, Claude Code and Antigravity with sample data" width="312">
+</p>
+
+<p align="center">
+  <em>Pinned home meter at the top-left of the desktop.</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/providers.png" alt="Settings tab with Codex, Claude and Antigravity checkboxes" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/meter.png" alt="Meter settings for login, pinning, menu numbers, notifications and refresh interval" width="364">
+</p>
+
+<p align="center">
+  <em>Choose which providers to show, adjust the meter and configure notifications on macOS.</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/five-hour.png" alt="Codex 5h heading and one five-hour card" width="352">
+  <img src="assets/screenshots/macos-v0.4.9/weekly.png" alt="Codex 1w heading and one weekly card" width="352">
+  <br>
+  <em>Codex on macOS · A five-hour limit and a weekly limit shown separately.</em>
 </p>
 
 ## Features
@@ -91,12 +104,12 @@ Click the menu bar icon to see each service’s remaining quota and data source 
 - Compact macOS menu bar popover and Windows tray controls
 - Optional pinned desktop widget on macOS and draggable floating meter on Windows
 - Duration-aware Codex quota labels, including weekly-only plans, plus Claude Code quota bars
-- Optional Gemini 5-hour and weekly quota, including reset times, from the running Antigravity IDE
+- Optional Gemini quota and reset times from the Antigravity IDE on macOS or the official CLI on Windows
 - Per-provider checkboxes for Claude, Codex, and Gemini (Antigravity)
 - Local-log usage estimates on macOS; fresh recorded Codex quota on Windows, with unknown values when quota cannot be established
 - Optional official usage sync for Claude Code and Codex CLI sign-ins
 - Low-usage and reset notifications for the packaged macOS app
-- Read-only token reuse with no token persistence, refresh, or credential logging
+- Read-only reuse of Claude and Codex sign-ins without storing, refreshing or logging tokens
 - No telemetry and no bundled analytics
 
 ## Requirements
@@ -104,8 +117,8 @@ Click the menu bar icon to see each service’s remaining quota and data source 
 - macOS 14 or newer (Apple Silicon release ZIP), or Windows 10/11 (Intel / AMD, x64 only)
 - Intel Mac users can build from source.
 - For official Claude / Codex sync: an existing CLI sign-in on the same OS where usage-kun runs
-- For Gemini: the Antigravity IDE running and signed in under the same OS user; enable Gemini in usage-kun Settings
-- Source builds only: Swift 6 or newer and Xcode Command Line Tools on macOS; .NET 10 SDK on Windows
+- Optional Gemini readings require a signed-in Antigravity IDE on macOS or the [supported Antigravity CLI](#enable-gemini-antigravity) on Windows.
+- Source builds require Swift 6 or newer and Xcode Command Line Tools on macOS or .NET 10 SDK (release build 10.0.405) for Windows.
 
 ## Quick Start
 
@@ -113,10 +126,17 @@ Click the menu bar icon to see each service’s remaining quota and data source 
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.4 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4).
+1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
 2. Unzip it and move `UsageKun.app` to `/Applications` (or anywhere you like).
 3. Open `UsageKun.app`.
 4. To use official quotas, sign in to Claude Code or Codex on this Mac, then enable **Claude official usage** or **Codex official usage** under **Settings > Official usage**. For Gemini, see [Enable Gemini (Antigravity)](#enable-gemini-antigravity).
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/first-launch.png" alt="First-launch prompt offering Use official sync or Keep estimates when sign-ins are detected" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/official-usage.png" alt="Sample Official usage settings for Codex and Claude Code" width="364">
+  <br>
+  <em>Mac setup · First-launch choices and the Official usage controls in Settings.</em>
+</p>
 
 ### First Launch: "Apple could not verify UsageKun is free of malware"
 
@@ -157,43 +177,43 @@ If `usage` does not appear in the menu bar at the top of the screen after openin
 ### Install On Windows
 
 1. Open Windows **Settings > System > About** and check **System type**. An Intel / AMD PC with an x64-based processor is required. Windows ARM is unsupported, including Windows running on an Apple Silicon Mac.
-2. Download [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.7/UsageKun-Windows-x64.zip).
-3. Right-click the downloaded ZIP, select **Extract All...**, and keep the extracted files together in a folder where you want to use the app.
-4. Open that folder and double-click `UsageKun.exe`. No installer or separate .NET installation is required. The app appears in the system tray near the clock; expand the hidden icons if needed.
-5. Right-click the usage-kun tray icon and choose **Settings...**. Under **Providers**, select the providers you use.
-6. For official Claude / Codex quotas, first sign in to Claude Code or Codex **inside Windows**. In Windows 0.4.7, review the **Sync sources** you want to use, then click **Start sync** to save explicit approval. **Save** alone saves preferences and does not approve sync. Existing explicit off choices are preserved on upgrade. See the [Windows guide](docs/windows.md#current-windows-release). Sign-ins on the Mac host are not reused by a Windows VM.
-7. To add Gemini, follow the steps below. Use **Refresh now** from the tray menu to update the meter. You can change **Start with Windows** in Settings to control automatic startup, then click **Save**.
+2. Download [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip).
+3. To verify the download, run `Get-FileHash .\UsageKun-Windows-x64.zip -Algorithm SHA256` in PowerShell in the download folder. Compare the hash with the [checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) before opening the archive.
+4. Right-click the ZIP and choose **Extract All...**. Keep the files together and double-click `UsageKun.exe` in the extracted folder. Look for the tray icon near the clock or under hidden icons.
+5. For official quotas, sign in to Claude Code or Codex CLI **in Windows** under the same user account. A Windows VM cannot reuse sign-ins from the Mac host.
+6. Right-click the tray icon and open **Settings...**. Choose the services under **Providers** and review **Sync sources**. All four sources are initially checked. Clear any you do not want, then select **Start sync** to authorize the selected reads and requests. **Save** alone keeps a paused sync paused.
+7. Choose **Refresh now** from the tray menu to update the meter. To change login startup, toggle **Behavior > Start with Windows** and click **Save**.
 
 See the [Windows guide](docs/windows.md) for more setup details and platform limitations.
 
 ### Enable Gemini (Antigravity)
 
-Gemini is off by default.
+Antigravity is hidden by default. You never need to enter a token in usage-kun.
 
-1. Open the standalone Antigravity IDE under the same OS user account as usage-kun. Sign in and keep the IDE open.
-2. Open **Settings** in usage-kun and enable Gemini for your platform.
+**macOS** — Sign in to the standalone Antigravity IDE and keep it open. Enable **Settings > Providers > Antigravity** in usage-kun. The change saves automatically.
 
-| Platform | Settings |
-| --- | --- |
-| macOS | Turn on **Providers > Antigravity** (called **Gemini (Antigravity)** in some versions). Changes save automatically. |
-| Windows (0.4.7) | Check **Providers > Show Gemini (Antigravity)**, review **Sync sources > Read Gemini quota from Antigravity**, then click **Start sync** to save approval. **Save** alone does not approve sync. See the [Windows guide](docs/windows.md#current-windows-release). |
+**Windows** — Sign in to the official Antigravity CLI under the same Windows user. v0.4.10 accepts only the verified Windows x64 `agy.exe` 1.6.7 at `%LOCALAPPDATA%\agy\bin\agy.exe`. usage-kun checks the executable’s SHA-512 hash before running it. The CLI is a separate, optional download. You can leave the IDE closed.
 
-3. Click **Refresh** in usage-kun to see the remaining 5-hour and weekly quotas and their reset times, when available.
+1. Select **Providers > Show Antigravity** and **Sync sources > Read quota from the official Antigravity CLI**.
+2. Review the other selected sources. Click **Start sync** if paused or **Save** if sync is already approved.
 
 #### Refresh Antigravity
 
-If Antigravity stops updating or you see `?` in the menu bar, try these steps.
+- **macOS** — Click **Refresh** (↻) to the left of the gear in the desktop meter. If either the five-hour or weekly reading is missing, open **View Usage** or **Models & Usage** in the signed-in IDE, check **Gemini Models** and refresh usage-kun again.
+- **Windows** — Choose **Refresh now** from the tray. If the reading is missing, check the CLI version, location and sign-in. Windows uses `agy login --status` and `agy usage --json` without an IDE fallback.
 
-1. Launch the **standalone Antigravity IDE**. Make sure you’re signed in and leave it open.
-2. In **usage-kun**, click **Refresh** (↻) just to the left of the gear in the desktop meter’s upper-right corner. On Windows, choose **Refresh now** from the tray menu.
+A `?` in the Mac menu bar can also indicate another enabled provider has no reading. Unknown quota does not mean 0% remaining.
 
-usage-kun checks both the five-hour and weekly limits again. If a reading is still missing, open **View Usage** or **Models & Usage** in Antigravity, check **Gemini Models**, then click **Refresh** in usage-kun again.
-
-A `?` can also mean another enabled service has no reading. Missing values stay unknown. They don’t mean you’ve run out of quota. You never need to enter an Antigravity token in usage-kun.
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/antigravity.png" alt="Antigravity with sample five-hour and weekly limits and reset times" width="352">
+  <img src="assets/screenshots/macos-v0.4.9/antigravity-unknown.png" alt="Antigravity displaying Unknown with a reminder to check View Usage" width="352">
+  <br>
+  <em>Antigravity on macOS · Sample readings and the Unknown state when both limits are missing.</em>
+</p>
 
 ### Run From Source
 
-Run from source on macOS:
+To build the published macOS version, use the [v0.4.9 source tree](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.9). From its root, run
 
 ```sh
 swift run
@@ -253,7 +273,7 @@ open UsageKun.app
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.4 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.4).
+1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
 2. Quit the old usage-kun app from the menu bar.
 3. Unzip `UsageKun-macOS.zip`.
 4. Replace your old `UsageKun.app` with the new one at the same location, such as `/Applications/UsageKun.app`.
@@ -265,23 +285,28 @@ On first launch of the new version, macOS may show the "could not verify" warnin
 
 ### If You Used The Release ZIP (Windows)
 
-1. On an Intel / AMD Windows PC (x64), download the latest `UsageKun-Windows-x64.zip` from [the v0.4.7 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.7). Windows ARM installations have no supported update from v0.4.2 onward; the x64 ZIP is not a supported replacement on Windows ARM.
-2. Right-click the existing tray icon and choose **Quit usage_kun**.
-3. Use **Extract All...** to unpack the new ZIP, then replace the complete app contents in your existing app folder with the extracted files. Keeping the same folder preserves existing shortcut and startup paths. No installer or uninstall step is required.
-4. Run `UsageKun.exe` from that folder, then choose **Refresh now** from the tray menu. Your saved settings and calibration remain in `%APPDATA%\usage_kun`.
+1. Download [Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) and verify it as described in [Install on Windows](#install-on-windows).
+2. Review **Providers** and **Sync sources** in the old app before upgrading. Existing approvals can resume on launch, including calls to the official Antigravity CLI if both Antigravity options are enabled. Disable unwanted sources and save.
+3. Quit the old app from its tray menu. Keep a backup of its folder. Extract the full new ZIP into a clean folder at the original path to preserve shortcuts and startup paths. Leave `%APPDATA%\usage_kun` in place.
+4. Start `UsageKun.exe` and choose **Refresh now**. For a trial with fictional data, run `.\UsageKun.exe --preview` in PowerShell from the extracted folder.
 
-If you move the app to a different folder, update your shortcuts. Open the new `UsageKun.exe`, then open **Settings > Behavior**, check **Start with Windows** if desired, and click **Save** so startup uses the new location.
+If you move the app, update shortcuts. Disable startup at the old location before moving, then enable **Start with Windows** and click **Save** at the new location.
 
 ## Data Sources
 
-usage-kun uses a staged data model:
-
-1. Local logs: macOS reads Claude Code and Codex usage estimates. Windows reads fresh recorded Codex quota and Claude token totals; token totals alone leave Claude quota unknown.
-2. Official usage sync: opt-in on macOS and in the published Windows v0.4.4 build; reuses CLI sign-ins on the same OS in read-only mode to fetch official quota numbers and limit durations. Windows release 0.4.7 initially checks these selections, but reads nothing until explicit **Start sync** approval is saved. Each source can be disabled in Settings.
-3. Claude calibration (macOS only): successful Claude usage sync can calibrate the local 5-hour cap estimate for later fallback use. Windows does not derive quota from token caps.
-4. Gemini (Antigravity): provider display is opt-in. In Windows release 0.4.7, its sync selection is initially checked but access requires saved **Start sync** approval; the published v0.4.4 build retains opt-in sync. Reads the running IDE's local quota service for **Gemini Models** 5-hour and weekly remaining usage and reset times. It does not read Gemini app usage or Gemini API billing, or substitute CLI logs or another provider's quota when unavailable.
+1. **Local logs** provide Claude Code and Codex estimates on macOS. Windows can read fresh recorded Codex quota and local Claude token totals. Claude token counts alone cannot establish remaining quota.
+2. **Official usage sync** uses existing Claude Code and Codex CLI sign-ins on the same OS. On Windows, a failed official request leaves quota unknown. To use local records, enable **Local CLI logs** and turn off the provider’s **Claude usage sync** or **Codex usage sync**.
+3. **Claude calibration** on macOS can use a successful official sync to improve the local five-hour estimate.
+4. **Antigravity** reads the local IDE service on macOS and runs the verified official CLI on Windows. [Setup and troubleshooting](#enable-gemini-antigravity).
 
 See [docs/providers.md](docs/providers.md) for details.
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.9/local-sync.png" alt="Local log sync and Claude plan controls in the Sync section" width="364">
+  <img src="assets/screenshots/macos-v0.4.9/local-estimates.png" alt="Sample desktop meter with Codex local log and Claude local estimate labels" width="312">
+  <br>
+  <em>macOS · Local log settings and the <code>~</code> marker on sample local readings.</em>
+</p>
 
 ## Privacy Model
 
@@ -290,8 +315,9 @@ See [docs/providers.md](docs/providers.md) for details.
 - No analytics SDK.
 - No conversation content display.
 - No automatic browser cookie reading.
-- CLI sign-in tokens are not refreshed, copied, stored by this app, or logged.
-- Antigravity's temporary credential is used only with its local service and is never saved or logged.
+- usage-kun does not refresh, store or log Claude Code or Codex CLI tokens.
+- On macOS the temporary Antigravity credential is used only with the local IDE service and is never saved or logged.
+- On Windows the optional Antigravity CLI may contact Google on manual or scheduled refreshes. It manages its own session, cache, logs and telemetry settings separately from usage-kun.
 - No Admin API keys or manual cookie headers are collected in this release.
 
 See [PRIVACY.md](PRIVACY.md) for the full privacy note.
@@ -314,7 +340,11 @@ Sources/UsageKunCore/
   Providers/
     AntigravityUsageService.swift
     CLIOAuthUsageService.swift
+    IncrementalJSONLReader.swift
     LocalLogUsageService.swift
+  RunBlocking.swift
+  Security/
+    AntigravityConnection.swift
   UsageNotificationPlanner.swift
   UsageSnapshot.swift
   UsageService.swift
@@ -332,6 +362,7 @@ Windows/
     UsageKun.UI.Check/
 
 assets/screenshots/
+  macos-v0.4.9/
   pinned-desktop-meter.png
   menu-bar-popover.png
   settings-providers.png
@@ -366,14 +397,20 @@ The emphasis is on:
 ## Limitations
 
 - Official usage endpoints can change without notice.
-- macOS Claude local-log quota estimates are best-effort. Windows leaves Claude quota unknown without usable authenticated quota. They deduplicate repeated JSONL rows by `requestId` and `message.id`, and can self-calibrate after opt-in official Claude usage sync succeeds.
+- macOS Claude estimates deduplicate JSONL rows by `requestId` and `message.id` and can self-calibrate after successful official sync. Windows needs authenticated usage data for Claude quota.
 - Official sync requires existing Claude Code / Codex CLI sign-in state on the same OS where usage-kun runs.
-- Gemini requires the running, signed-in Antigravity IDE. Its local API may change, and unavailable quota stays unknown.
+- Changes to the Antigravity IDE service on macOS or the verified CLI binary on Windows can make quota unavailable.
 - Notifications are intended for the packaged macOS `UsageKun.app` build; Windows toast notifications are not implemented.
 - The macOS app is ad-hoc signed but not notarized, so first launch of a downloaded copy needs a one-time Gatekeeper approval. The Windows executable is unsigned.
-- Windows reads Codex live quota from `logs_2.sqlite` and session JSONL logs; auxiliary token/thread statistics from `state_5.sqlite` are not implemented. See the [Windows guide](docs/windows.md#validation-and-limits) for Windows validation status.
+- Windows can read recorded Codex quota from `logs_2.sqlite` and session JSONL files. Auxiliary token and thread statistics from `state_5.sqlite` are unsupported. See the [Windows guide](docs/windows.md).
 
 ## Release History
+
+### Windows 0.4.10 — bundled .NET 10 runtime
+
+- Run the extracted x64 app without installing .NET. Try the meter with fictional data using `--preview`.
+- Read optional Antigravity quota through the verified CLI. Choose official or local readings for Claude and Codex.
+- [Windows v0.4.10 release notes](docs/release-notes-v0.4.10.md) · [macOS v0.4.9 release notes](docs/release-notes-v0.4.9.md)
 
 ### Windows 0.4.7 — source and ZIP aligned
 
@@ -526,8 +563,8 @@ MIT. See [LICENSE](LICENSE).
 
 ### Login startup
 
-Fresh installations enable login startup once, after the macOS app is moved to `/Applications` or `~/Applications` (Windows: start `UsageKun.exe` from its permanent folder). Change **Launch at Login** / **Start with Windows** in Settings at any time. Existing app settings and OS-disabled login items are preserved during upgrades; legacy installs with no startup entry stay off because an old explicit off cannot be distinguished from never having enabled it. Registration is not repeated on every launch or usage refresh.
+**macOS** — A fresh install registers once via `SMAppService.mainApp` after you move the app to `/Applications` or `~/Applications`. Change **Launch at Login** in Settings. Existing and disabled settings are preserved. If prompted, approve startup in **General > Login Items**.
 
-macOS uses `SMAppService.mainApp`; Windows uses one per-user `HKCU` Run value. Settings reports the actual OS status, pending approval, or failure. If the OS blocks startup, approve it in macOS **General > Login Items** or Windows **Apps > Startup** yourself; the app does not bypass OS controls or request administrator access. Replace upgrades at the same location. An enabled installation moved to another permanent location repairs its existing registration once; disabled items stay disabled. Before moving an older version, turn startup off at the old location.
+**Windows** — Change **Settings > Behavior > Start with Windows** and click **Save**. Only a saved change to this checkbox updates the per-user `HKCU` Run entry. If the box is checked but startup is missing or points to the wrong location, switch it off and save, then switch it on and save from the permanent folder. Check **Apps > Startup** if Windows has disabled the entry.
 
 Logout/login and physical Windows startup have not been tested for this change. Automated checks use isolated registration backends and reconstructed saved preferences; they do not log you out or modify your real startup items.

@@ -88,6 +88,12 @@ internal static class OAuthQuotaChecks
         var secondaryOnly = CLIOAuthUsageService.ParseCodexWhamUsage("""{"rate_limits":{"primary":null,"secondary":{"percent_left":95.1,"window_minutes":10080}}}""", Now);
         Assert(secondaryOnly?.Primary.WindowMinutes == 10080 && secondaryOnly.Secondary == null,
             "a missing primary window must not become 100% remaining");
+        var badPrimary = CLIOAuthUsageService.ParseCodexWhamUsage(
+            """{"rate_limit":{"primary_window":{},"secondary_window":{"used_percent":5,"limit_window_seconds":604800}}}""", Now);
+        var partialWeekly = CLIOAuthUsageService.MakeSnapshot(UsageProvider.Codex, badPrimary!, Now, "fixture", "fixture");
+        Assert(partialWeekly.PrimaryMetricTitle == "Codex 1w" && partialWeekly.Percent == 95 &&
+            partialWeekly.Weekly == null && UsageStore.TrayEntriesFor([partialWeekly]).Single().PercentLeft == null,
+            "a malformed primary cannot make the remaining weekly limit look like a complete reading");
         var claudeWeeklyOnly = CLIOAuthUsageService.ParseClaudeOAuthUsage("""{"five_hour":null,"seven_day":{"utilization":5}}""", Now);
         Assert(claudeWeeklyOnly?.Primary.WindowMinutes == 10080 && claudeWeeklyOnly.Secondary == null,
             "missing Claude 5h must retain the actual weekly window label");

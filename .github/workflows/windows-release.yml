@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [xml]$project = Get-Content Windows/src/UsageKun.App/UsageKun.App.csproj
-          $version = [string]$project.Project.PropertyGroup.Version | Where-Object { $_ }
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if ($version -notmatch '^\d+\.\d+\.\d+(?:-net10-test\.\d+)?$') { throw "Invalid Windows version." }
           $tag = "v$version"
           $notes = "docs/release-notes-$tag.md"

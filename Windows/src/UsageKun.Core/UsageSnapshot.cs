@@ -11,18 +11,22 @@ public enum UsageProvider
 
 public static class UsageProviderInfo
 {
+    // Keep enum values stable even when the presentation order changes.
+    public static IReadOnlyList<UsageProvider> DisplayOrder { get; } =
+        [UsageProvider.Codex, UsageProvider.Claude, UsageProvider.Antigravity];
+
     public static string DisplayName(this UsageProvider provider) => provider switch
     {
         UsageProvider.Claude => "Claude Code",
         UsageProvider.Codex => "Codex",
-        UsageProvider.Antigravity => "Gemini (Antigravity)",
+        UsageProvider.Antigravity => "Antigravity",
         _ => provider.ToString()
     };
 
     public static string Mark(this UsageProvider provider) => provider switch
     {
         UsageProvider.Claude => "C",
-        UsageProvider.Antigravity => "G",
+        UsageProvider.Antigravity => "A",
         _ => "X"
     };
 
@@ -130,6 +134,7 @@ public sealed record UsageSnapshot
     public required DateTimeOffset UpdatedAt { get; init; }
     public string? Message { get; init; }
     public string Source { get; init; } = "mock";
+    public string? LocalLabel { get; init; }
     public string? Unit { get; init; }
     public string MetricTitle { get; init; } = "Usage";
     public string SecondaryTitle { get; init; } = "Reset";
@@ -158,6 +163,9 @@ public sealed record UsageSnapshot
         _ => PrimaryWindowLabel
     };
 
+    public string PrimaryMetricTitle =>
+        $"{(Provider == UsageProvider.Claude ? "Claude" : Provider.DisplayName())} {PrimaryWindowLabel.ToLowerInvariant()}";
+
     public string UsedDisplay
     {
         get
@@ -176,7 +184,11 @@ public sealed record UsageSnapshot
         }
     }
 
-    public string PercentDisplay => Format.Percent(Percent);
+    public bool IsOfficialCli => Provider == UsageProvider.Antigravity && LocalLabel == null &&
+        Source == OfficialAntigravityService.SourceName;
+    public string PercentDisplay => IsOfficialCli ? Format.CliPercent(Percent) : Format.Percent(Percent, LocalLabel != null);
+    public string WeeklyPercentDisplay => IsOfficialCli ? Format.CliPercent(Weekly?.PercentLeft) : Format.Percent(Weekly?.PercentLeft, LocalLabel != null);
+    public bool IsUsageScreen => Provider == UsageProvider.Antigravity && LocalLabel == "Usage screen";
 
     private string FormatMetric(double value)
     {
@@ -187,7 +199,7 @@ public sealed record UsageSnapshot
 
         if (Unit == "%")
         {
-            return Format.Percent(value);
+            return IsOfficialCli ? Format.CliPercent(value) : Format.Percent(value, LocalLabel != null);
         }
 
         var number = Format.Compact(value);
@@ -203,6 +215,9 @@ public sealed record UsageSnapshot
 
 public static class Format
 {
+    public static string Percent(double? value, bool isLocal) =>
+        isLocal && value is { } percent && IsValidPercent(percent) ? "~" + Percent(percent) : Percent(value);
+
     public static bool IsValidPercent(double value) => double.IsFinite(value) && value is >= 0 and <= 100;
 
     /// Preserve a reported decimal without turning an almost-full quota into 100%.
@@ -214,6 +229,17 @@ public static class Format
         var rounded = Math.Round(percent, 1, MidpointRounding.AwayFromZero);
         if (rounded == 0 && percent > 0) return "<0.1%";
         return Math.Min(rounded, 99.9).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+    }
+
+    public static string CliPercent(double? value)
+    {
+        if (value is not { } amount || !IsValidPercent(amount)) return "--%";
+        if (amount == 100) return "100%";
+        if (amount == 0) return "0%";
+        var rounded = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+        if (rounded == 0) return "<0.01%";
+        if (rounded >= 100) return ">99.99%";
+        return rounded.ToString("0.##", CultureInfo.InvariantCulture) + "%";
     }
 
     public static string Compact(double value)
@@ -246,10 +272,29 @@ public static class Format
         return $"{minutes}m";
     }
 
-    /// "2d 4h" / "3h 12m" / "42m" — used for weekly reset columns in the widget.
-    public static string WidgetReset(DateTimeOffset resetAt, DateTimeOffset now)
+    public static string WidgetReset(DateTimeOffset? resetAt, DateTimeOffset now, bool fromUsageScreen)
     {
-        var seconds = Math.Max((int)(resetAt - now).TotalSeconds, 0);
+        if (resetAt is not { } at) return "--";
+        if (!fromUsageScreen) return WidgetReset(at, now);
+        var remaining = at - now;
+        if (remaining <= TimeSpan.Zero) return "--";
+        if (remaining < TimeSpan.FromMinutes(1)) return "~<1m";
+
+        // Usage displays a relative estimate. Round only its presentation so
+        // a few seconds spent refreshing cannot immediately lose a whole hour.
+        var unit = remaining.Days > 0 ? TimeSpan.TicksPerHour : TimeSpan.TicksPerMinute;
+        var rounded = (remaining.Ticks + unit / 2) / unit * unit;
+        return "~" + WidgetDuration(TimeSpan.FromTicks(rounded));
+    }
+
+    public static string WidgetReset(DateTimeOffset resetAt, DateTimeOffset now) =>
+        WidgetDuration(resetAt - now);
+
+    /// "2d 4h" / "3h 12m" / "42m" — used for reset columns in the widget.
+    private static string WidgetDuration(TimeSpan remaining)
+    {
+        var seconds = Math.Max((long)remaining.TotalSeconds, 0);
+        if (seconds < 60 && remaining > TimeSpan.Zero) return "<1m";
         var days = seconds / 86_400;
         var hours = seconds % 86_400 / 3600;
         var minutes = seconds % 3600 / 60;

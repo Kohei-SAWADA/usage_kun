@@ -13,14 +13,18 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly UsageStore _store;
+    private readonly string _title;
     private readonly Action _toggleWidget;
     private readonly ToolStripMenuItem _toggleWidgetItem;
     private readonly ToolStripMenuItem _refreshItem;
     private Icon? _currentIcon;
+    private (double? Percent, UsageStatus Status) _renderedMeter;
 
-    public TrayIcon(UsageStore store, Action toggleWidget, Action refresh, Action openSettings, Action quit)
+    public TrayIcon(UsageStore store, Action toggleWidget, Action refresh, Action openSettings, Action quit,
+        string title = "usage_kun")
     {
         _store = store;
+        _title = title;
         _toggleWidget = toggleWidget;
 
         var menu = new ContextMenuStrip();
@@ -31,7 +35,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Settings...", null, (_, _) => openSettings()));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Quit usage_kun", null, (_, _) => quit()));
+        menu.Items.Add(new ToolStripMenuItem($"Quit {title}", null, (_, _) => quit()));
         menu.Opening += (_, _) =>
         {
             _toggleWidgetItem.Text = _store.Config.DesktopWidgetEnabled
@@ -63,24 +67,15 @@ internal sealed class TrayIcon : IDisposable
         var entries = _store.TrayEntries;
         _refreshItem.Enabled = !_store.IsRefreshing;
         _refreshItem.Text = _store.IsRefreshing ? "Refreshing…" : "Refresh now";
-        var tooltipLines = new List<string> { _store.IsRefreshing ? "usage_kun · updating" : "usage_kun" };
-        foreach (var entry in entries)
-        {
-            var percent = TooltipPercent(entry.PercentLeft, entry.Status);
-            tooltipLines.Add($"{entry.Mark} {percent}");
-        }
+        _notifyIcon.Text = TooltipText(entries, _store.IsRefreshing, _title);
 
-        if (entries.Count == 0)
-        {
-            tooltipLines.Add("Choose providers in Settings");
-        }
-
-        // NotifyIcon.Text is limited to 127 chars; the meter stays terse anyway.
-        var text = string.Join("\n", tooltipLines);
-        _notifyIcon.Text = text.Length <= 127 ? text : text[..127];
-
+        // Refresh state and presentation changes often affect only the tooltip.
+        // Avoid allocating another bitmap and native icon for the same reading.
+        var meter = (Percent: _store.MostConstrainedPercent, Status: _store.OverallStatus);
+        if (_currentIcon != null && meter == _renderedMeter) return;
         var previousIcon = _currentIcon;
-        _currentIcon = DrawMeterIcon(_store.MostConstrainedPercent, _store.OverallStatus);
+        _currentIcon = DrawMeterIcon(meter.Percent, meter.Status);
+        _renderedMeter = meter;
         _notifyIcon.Icon = _currentIcon;
         previousIcon?.Dispose();
     }
@@ -121,9 +116,11 @@ internal sealed class TrayIcon : IDisposable
             }
             else
             {
-                // No percent yet (setup/error): a centered dot instead of a level.
-                using var dotBrush = new SolidBrush(tint);
-                graphics.FillEllipse(dotBrush, size / 2 - 3, size / 2 - 3, 6, 6);
+                // One unknown window makes the combined level unknown.
+                using var font = new Font("Segoe UI", 21, FontStyle.Bold, GraphicsUnit.Pixel);
+                using var brush = new SolidBrush(tint);
+                using var centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                graphics.DrawString("?", font, brush, new RectangleF(0, 0, size, size), centered);
             }
 
             using var borderPen = new Pen(Color.FromArgb(200, tint), 1.6f);
@@ -143,12 +140,35 @@ internal sealed class TrayIcon : IDisposable
         }
     }
 
-    private static string TooltipPercent(double? percentLeft, UsageStatus status) =>
-        percentLeft is { } left && double.IsFinite(left) && left is >= 0 and <= 100
-            ? $"{Format.Percent(left)} left"
-            : status == UsageStatus.Error ? status.Label() : "Unknown";
+    internal static string TooltipText(IReadOnlyList<TrayEntry> entries, bool refreshing, string title = "usage_kun")
+    {
+        var lines = new List<string> { refreshing ? title + " · updating" : title };
+        foreach (var entry in entries)
+        {
+            if (entry.PercentLeft is { } left && Format.IsValidPercent(left))
+            {
+                // PercentDisplay already marks an approximate value once.
+                var source = entry.Origin switch
+                {
+                    TrayOrigin.OfficialCli => " · CLI",
+                    TrayOrigin.UsageScreen => " · Usage screen",
+                    TrayOrigin.LocalLogs => " · local logs",
+                    _ => ""
+                };
+                lines.Add($"{entry.Mark} {entry.PercentDisplay} left{source}");
+            }
+            else
+                lines.Add($"{entry.Mark} -- · {(entry.Status == UsageStatus.Error ? "Error" : "Unknown")}");
+        }
 
-    private static int MeterFillHeight(double percent, int barHeight)
+        if (entries.Count == 0)
+            lines.Add("Choose providers in Settings");
+        // NotifyIcon.Text accepts at most 127 characters.
+        var text = string.Join("\n", lines);
+        return text.Length <= 127 ? text : text[..127];
+    }
+
+    internal static int MeterFillHeight(double percent, int barHeight)
     {
         // A tray icon has few pixels. Reserve a full bar for an exact 100% so
         // a rounded pixel cannot imply that a partially used quota is full.

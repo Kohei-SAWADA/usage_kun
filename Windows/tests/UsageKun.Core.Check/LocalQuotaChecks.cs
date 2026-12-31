@@ -9,6 +9,8 @@ internal static class LocalQuotaChecks
 {
     internal static async Task RunAsync()
     {
+        CheckIncrementalReader();
+        await CheckCachedSnapshots();
         await CheckExactPercentages();
         await CheckExpiredAndStaleWindows();
         await CheckLiveDatabaseWindows();
@@ -19,6 +21,110 @@ internal static class LocalQuotaChecks
 
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse(
         "2026-10-09T12:00:00Z", CultureInfo.InvariantCulture);
+
+    private static void CheckIncrementalReader()
+    {
+        var home = TemporaryHome();
+        try
+        {
+            Directory.CreateDirectory(home);
+            var file = Path.Combine(home, "fixture.jsonl");
+            var decoded = 0;
+            var reader = new IncrementalJsonlReader<string>("usage", root =>
+            {
+                decoded++;
+                return root.GetProperty("usage").GetString();
+            });
+            string Read()
+            {
+                decoded = 0;
+                return string.Concat(reader.Read([new FileInfo(file)]));
+            }
+            Require(Read() == "", "missing files yield no rows");
+            File.WriteAllText(file, "{\"usage\":\"\\uD800\"}\n");
+            Require(Read() == "", "malformed Unicode in a JSON string cannot abort refresh");
+            var oversized = "{\"usage\":\"" + new string('x', 3_000_000) + "\"}\n";
+            File.WriteAllText(file, "{\"usage\":\"a\"}\r\n" + oversized +
+                "{\"text\":\"unrelated\"}\n{\"usage\":broken}\n{\"usage\":\"b\"}\n", System.Text.Encoding.UTF8);
+            Require(Read() == "ab" && decoded == 2, "BOM, CRLF, oversized, irrelevant and malformed lines are handled");
+            Require(Read() == "ab" && decoded == 0, "unchanged logs do not decode again");
+
+            File.AppendAllText(file, "{\"usage\":\"c\"}\n{\"usage\":\"");
+            Require(Read() == "abc" && decoded == 1, "only complete appended rows are decoded");
+            File.AppendAllText(file, "d\"}");
+            Require(Read() == "abcd" && decoded == 1, "complete final JSON is available before its newline");
+            File.AppendAllText(file, "\n{\"usage\":\"e\"}\n");
+            Require(Read() == "abcde", "an appended newline does not duplicate the last row");
+
+            File.WriteAllText(file, "{\"usage\":\"f\"}\n" + oversized + oversized + "{\"usage\":\"g\"}\n");
+            Require(Read() == "fg", "in-place rewrite beyond previous size invalidates earlier rows");
+            File.WriteAllText(file, "{\"usage\":\"h\"}\n");
+            Require(Read() == "h", "truncating a log discards removed rows");
+            File.WriteAllText(file + ".next", "{\"usage\":\"i\"}\n");
+            File.Move(file + ".next", file, overwrite: true);
+            Require(Read() == "i", "a same-size replacement discards the old cache");
+            Require(!reader.Read([]).Any() && Read() == "i" && decoded == 1, "removed files are forgotten");
+        }
+        finally { Delete(home); }
+    }
+
+    private static async Task CheckCachedSnapshots()
+    {
+        var home = TemporaryHome();
+        try
+        {
+            var service = new LocalLogUsageService(home);
+            var codexFile = Path.Combine(home, ".codex", "sessions", "fixture.jsonl");
+            var claudeFile = Path.Combine(home, ".claude", "projects", "conversation.jsonl");
+            Directory.CreateDirectory(Path.GetDirectoryName(claudeFile)!);
+            string ClaudeRow(int id) => JsonSerializer.Serialize(new
+            {
+                timestamp = Iso(Now), requestId = "r" + id, sessionId = "s",
+                message = new { id = "m" + id, usage = new { input_tokens = 2000 } }
+            }) + "\n";
+            File.WriteAllText(claudeFile, ClaudeRow(1));
+            WriteCodex(home, Event("""{"used_percent":20,"limit_window_seconds":604800,"reset_after_seconds":120}""",
+                null, Now.AddMinutes(-1)) + "\n");
+
+            var first = await service.SnapshotsAsync(Now);
+            var codex = first.Single(s => s.Provider == UsageProvider.Codex);
+            Require(codex.PrimaryWindowLabel == "1W" && codex.Weekly == null &&
+                codex.LocalLabel == "Local log" && codex.PercentDisplay == "~80%" && codex.ResetAt == Now.AddMinutes(1),
+                "weekly-only JSONL quota is local and counts resets from event time");
+            var claude = first.Single(s => s.Provider == UsageProvider.Claude);
+            Require(claude.LocalLabel == "Local estimate" && claude.Message?.Contains("2.0K weighted tok") == true,
+                "local Claude activity is marked as an estimate");
+            var expired = (await service.SnapshotsAsync(Now.AddMinutes(1), true, false)).Single();
+            Unknown(expired, "refresh cannot move the relative reset of a cached row");
+
+            File.AppendAllText(codexFile, Event(Window(100, 10080, Now.AddDays(2)), null, Now.AddDays(1)) + "\n");
+            codex = (await service.SnapshotsAsync(Now, true, false)).Single();
+            Require(codex.Percent == 80 && codex.UpdatedAt == Now.AddMinutes(-1),
+                "a future-dated JSONL row cannot mask a valid reading or later appends");
+
+            File.AppendAllText(claudeFile, ClaudeRow(1) + ClaudeRow(2));
+            File.AppendAllText(codexFile, Event(Window(60, 300, Now.AddHours(1)),
+                Window(75, 10080, Now.AddDays(1)), Now) + "\n");
+            using (var writer = File.Open(codexFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+            {
+                var results = await Task.WhenAll(service.SnapshotsAsync(Now), service.SnapshotsAsync(Now));
+                foreach (var result in results)
+                {
+                    codex = result.Single(s => s.Provider == UsageProvider.Codex);
+                    Require(codex.PrimaryWindowLabel == "5H" && codex.Percent == 60 && codex.Weekly?.PercentLeft == 75,
+                        "new paired windows replace cached weekly-only quota with a concurrent writer");
+                    claude = result.Single(s => s.Provider == UsageProvider.Claude);
+                    Require(claude.Message?.Contains("4.0K weighted tok") == true && claude.Percent == null,
+                        "Claude usage is deduplicated across appends and remains distinct from quota");
+                }
+            }
+            File.Delete(codexFile);
+            File.Delete(claudeFile);
+            var empty = await service.SnapshotsAsync(Now);
+            Require(empty.All(s => s.LocalLabel == null && s.Percent == null), "deleted logs stop contributing to snapshots");
+        }
+        finally { Delete(home); }
+    }
 
     private static async Task CheckExactPercentages()
     {
@@ -62,6 +168,8 @@ internal static class LocalQuotaChecks
         }
         var justFresh = await WithCodex(Window(95, 300, Now.AddHours(1)), recorded: Now.AddMinutes(-30).AddTicks(1));
         Equal(justFresh.Percent, 95, "freshness boundary preserves a recent recorded value");
+        var skew = await WithCodex(Window(95, 300, Now.AddHours(1)), recorded: Now.AddMinutes(5));
+        Equal(skew.Percent, 95, "the five-minute clock skew tolerance is inclusive");
     }
 
     private static async Task CheckLiveDatabaseWindows()
@@ -88,9 +196,12 @@ internal static class LocalQuotaChecks
                     insert.Parameters.AddWithValue("$body", "responses_websocket.stream_request websocket event: {\"type\":\"codex.rate_limits\",\"rate_limits\":{\"limit_id\":\"codex\",\"primary\":" +
                         Window(95, 300, reset) + ",\"secondary\":" + Window(99.5, 10080, Now.AddDays(1)) + "}}");
                     insert.ExecuteNonQuery();
+                    insert.Parameters["$ts"].Value = Now.AddDays(1).ToUnixTimeSeconds();
+                    insert.ExecuteNonQuery();
                 }
                 var snapshot = (await new LocalLogUsageService(home).SnapshotsAsync(Now, true, false)).Single();
                 Require(snapshot.Source == "Codex live rate limits", "synthetic SQLite rate event is read through the live path");
+                Require(snapshot.UpdatedAt == Now, "a future-dated SQLite row cannot mask the newest valid event");
                 if (reset <= Now) Unknown(snapshot, "expired SQLite quota cannot turn into 100%");
                 else Equal(snapshot.Percent, 95, "fresh SQLite quota preserves the observed remainder");
                 Equal(snapshot.Weekly?.PercentLeft, 99.5, "live weekly 99.5 cannot be rounded to 100");
@@ -115,6 +226,13 @@ internal static class LocalQuotaChecks
         Equal(missingPrimary.Percent, 95.1, "explicit sole weekly window remains available");
         Require(missingPrimary.PrimaryWindowLabel == "1W" && missingPrimary.Weekly == null,
             "weekly-only quota must never be shown as a fabricated 5h quota");
+        var malformedOther = await WithCodex(Window(95, 10080, Now.AddDays(1)), "{}");
+        var malformedFirst = await WithCodex("{}", Window(95, 10080, Now.AddDays(1)));
+        Require(malformedFirst.PrimaryMetricTitle == "Codex 1w" && malformedFirst.PercentDisplay == "~95%" &&
+            malformedFirst.Weekly == null && malformedFirst.Status == UsageStatus.Unknown,
+            "a malformed primary is not proof of a sole weekly limit");
+        Require(malformedOther.PrimaryWindowLabel == "1W" && malformedOther.Weekly == null &&
+            malformedOther.Status == UsageStatus.Unknown, "a malformed extra window cannot duplicate the weekly bar or imply Ready");
         var missingWeekly = await WithCodex(Window(95, 300, Now.AddHours(1)));
         Require(missingWeekly.Weekly?.PercentLeft == null && missingWeekly.Status == UsageStatus.Unknown,
             "absent weekly quota cannot imply full availability");

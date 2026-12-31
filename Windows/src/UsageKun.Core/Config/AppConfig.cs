@@ -15,7 +15,14 @@ public sealed class AppConfig
     /// Windows only: granted by the explicit Start sync action, independently of source selections.
     /// Missing or unreadable approval never authorizes log, credential, or network access.
     public bool SyncApproved { get; set; }
-    public int RefreshIntervalMinutes { get; set; } = 5;
+    private int _refreshIntervalMinutes = 5;
+    public int RefreshIntervalMinutes
+    {
+        get => _refreshIntervalMinutes;
+        // Keep malformed saved intervals within the range supported by the UI
+        // and the Windows dispatcher timer.
+        set => _refreshIntervalMinutes = Math.Clamp(value, 1, 60);
+    }
     public bool DesktopWidgetEnabled { get; set; } = true;
     /// Windows only: keep app windows above other apps. Defaults off, including for older configs.
     public bool AlwaysOnTop { get; set; }

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
@@ -9,18 +8,47 @@ public interface IAntigravityUsageService
     Task<UsageSnapshot> SnapshotAsync(DateTimeOffset now);
 }
 
-/// Reads the running Windows IDE's local Models & Usage quota. The ephemeral
+/// Reads the Windows Desktop or IDE quota. The ephemeral
 /// CSRF credential never leaves loopback and is neither persisted nor logged.
 public sealed class AntigravityUsageService : IAntigravityUsageService
 {
+    private readonly IDesktopUsageReader? _card;
+    private readonly CardClock _clock = new();
+
+    public AntigravityUsageService(IDesktopUsageReader? card = null) => _card = card;
+
     public async Task<UsageSnapshot> SnapshotAsync(DateTimeOffset now)
     {
-        var connections = await DiscoverAsync();
-        if (connections.Count == 0)
-            return Unavailable(now, "Open Antigravity IDE in Windows and sign in to read Gemini quota.");
+        var discovery = await AntigravityConnection.DiscoverAsync();
+        var reading = await ReadAsync(now, discovery.Connections, connection => connection.CreateHandler(), discovery.Stage);
+        // Preserve direct readings, including partial responses. Local card
+        // discovery can find the separate Settings HWND even if the server
+        // parent has no main window. Never combine two sources.
+        if (_card == null || KnownWindows(reading) > 0) { _clock.Clear(); return reading; }
+        var card = _clock.Apply(await AntigravityCardProbe.ReadAsync(_card, now));
+        if (card.Reading is { } onScreen) return onScreen;
+        if (card.Code == "D01") return reading;
+        var reason = reading.Message?.Split(' ')[0];
+        return Unavailable(now, $"{reason} / {card.Code} {card.Hint}");
+    }
 
-        using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
+    internal static string DiscoveryMessage(DiscoveryStage stage) => (stage switch
+    {
+        DiscoveryStage.NoListener => "AG03 No verified local listener.",
+        DiscoveryStage.NoLaunchAccess => "AG04 Local authentication unavailable.",
+        DiscoveryStage.Busy => "AG05 Detection busy or timed out.",
+        DiscoveryStage.WmiFailure => "AG06 Windows process query failed.",
+        DiscoveryStage.Unverified => "AG02 Server identity not verified.",
+        _ => "AG01 No supported Antigravity server found."
+    }) + " Open Antigravity Settings > Usage or IDE View Usage, then refresh.";
+
+    internal static async Task<UsageSnapshot> ReadAsync(DateTimeOffset now,
+        IReadOnlyList<AntigravityConnection> connections, Func<AntigravityConnection, HttpMessageHandler> handler,
+        DiscoveryStage stage = DiscoveryStage.Missing)
+    {
+        if (connections.Count == 0) return Unavailable(now, DiscoveryMessage(stage));
+
+        bool denied = false, answered = false;
         UsageSnapshot? partial = null;
         using var overallTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         foreach (var connection in connections.Take(8))
@@ -28,18 +56,24 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
             if (overallTimeout.IsCancellationRequested) break;
             try
             {
+                // Keep connections isolated across IDE restarts and port reuse.
+                using var client = new HttpClient(handler(connection)) { Timeout = TimeSpan.FromSeconds(8) };
                 // Probe only HTTP. Never relax TLS validation for a local TLS socket.
                 using var request = new HttpRequestMessage(HttpMethod.Post,
-                    $"http://127.0.0.1:{connection.Port}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary");
+                    $"http://{connection.Authority}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary");
                 request.Content = new StringContent("{\"request\":{},\"forceRefresh\":true}", Encoding.UTF8, "application/json");
                 request.Headers.Add("Connect-Protocol-Version", "1");
-                request.Headers.Add("x-codeium-csrf-token", connection.CsrfToken);
+                connection.Authorize(request);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(overallTimeout.Token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                // The IDE may have to fetch fresh data before it can reply.
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                    denied = true;
                 if (response.StatusCode != System.Net.HttpStatusCode.OK) continue;
-                var reading = ParseSummary(await JsonValue.ReadBoundedAsync(response.Content, timeout.Token), now);
-                if (reading == null) continue;
+                answered = true;
+                var reading = ParseSummary(await JsonValue.ReadBoundedAsync(response.Content, timeout.Token), now, currentOnly: true);
+                if (reading == null || KnownWindows(reading) == 0) continue;
                 if (reading.Percent != null && reading.Weekly?.PercentLeft != null) return reading;
                 if (partial == null || KnownWindows(reading) > KnownWindows(partial)) partial = reading;
             }
@@ -48,10 +82,16 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
                 // Do not expose a body, CSRF token, or network diagnostic.
             }
         }
-        return partial ?? Unavailable(now, "Antigravity quota is unavailable. Open its Models & Usage settings in Windows, then refresh.");
+        if (partial != null) return partial;
+        var issue = answered ? "AG09 No current Gemini limits in response." :
+            denied ? "AG08 Local request refused." : "AG07 Local quota service did not respond.";
+        return Unavailable(now, issue + " Check Settings > Usage or IDE View Usage, then refresh.");
     }
 
-    public static UsageSnapshot? ParseSummary(string json, DateTimeOffset now)
+    public static UsageSnapshot? ParseSummary(string json, DateTimeOffset now) =>
+        ParseSummary(json, now, currentOnly: false);
+
+    private static UsageSnapshot? ParseSummary(string json, DateTimeOffset now, bool currentOnly)
     {
         try
         {
@@ -63,6 +103,13 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
             var buckets = JsonValue.Property(gemini[0], "buckets");
             var primary = Window(buckets, "gemini-5h", "5h");
             var weekly = Window(buckets, "gemini-weekly", "weekly");
+            // A lingering IDE can return both fractions after one window expired.
+            // Exclude it before ranking responses, while preserving raw parser results.
+            if (currentOnly)
+            {
+                if (primary.ResetAt <= now) primary = new(null, null);
+                if (weekly.ResetAt <= now) weekly = new(null, null);
+            }
             var complete = primary.PercentLeft != null && weekly.PercentLeft != null;
             var status = complete ? UsageStatusRules.Status(primary.PercentLeft!.Value, weekly.PercentLeft) :
                 primary.PercentLeft <= 15 || weekly.PercentLeft <= 15 ? UsageStatus.Critical : UsageStatus.Unknown;
@@ -71,9 +118,9 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
                 Provider = UsageProvider.Antigravity, Status = status,
                 Used = primary.PercentLeft, Percent = primary.PercentLeft,
                 ResetAt = primary.ResetAt, UpdatedAt = now, Weekly = weekly,
-                Source = "Antigravity local quota", Unit = "%", MetricTitle = "5 hour left",
-                Message = complete ? "Gemini quota from Antigravity Models & Usage." :
-                    "Some Gemini quota is unavailable. Open Antigravity Models & Usage, then refresh. Missing values remain unknown."
+                Source = "Antigravity View Usage", Unit = "%", MetricTitle = "5 hour left",
+                Message = complete ? "Same limits as Gemini Models in Antigravity's View Usage." :
+                    "Some Antigravity limits are unavailable. Check Settings > Usage or IDE View Usage, then refresh. Missing values remain unknown."
             };
         }
         catch (JsonException) { return null; }
@@ -96,7 +143,9 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
             double.IsFinite(number) && number is >= 0 and <= 1)
             percent = number * 100;
         // A passed reset time never implies replenished Gemini quota.
-        return new(percent, LocalLogUsageService.ParseDate(JsonValue.String(bucket, "resetTime")));
+        var reset = JsonValue.Property(bucket, "resetTime");
+        if (reset.ValueKind == JsonValueKind.Undefined) return new(percent, null);
+        return AntigravityReset.Absolute(reset) is { } at ? new(percent, at) : new(null, null);
     }
 
     private static int KnownWindows(UsageSnapshot snapshot) =>
@@ -105,77 +154,7 @@ public sealed class AntigravityUsageService : IAntigravityUsageService
     internal static UsageSnapshot Unavailable(DateTimeOffset now, string message) => new()
     {
         Provider = UsageProvider.Antigravity, Status = UsageStatus.Unknown,
-        UpdatedAt = now, Message = message, Source = "Antigravity local quota",
+        UpdatedAt = now, Message = message, Source = "Antigravity View Usage",
         Unit = "%", MetricTitle = "5 hour left", Weekly = new UsageWindow(null, null)
     };
-
-    private sealed class Connection(int port, string csrfToken)
-    {
-        public int Port { get; } = port;
-        public string CsrfToken { get; } = csrfToken;
-    }
-
-    private static async Task<IReadOnlyList<Connection>> DiscoverAsync()
-    {
-        if (!OperatingSystem.IsWindows()) return [];
-        // Select actual Antigravity executables belonging to this user first.
-        // Only those processes' command lines and listening ports are inspected.
-        const string script = """
-            $ErrorActionPreference = 'Stop'
-            $ProgressPreference = 'SilentlyContinue'
-            $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            $rows = @()
-            $candidates = Get-CimInstance Win32_Process -Filter "Name='language_server_windows_x64.exe'"
-            foreach ($candidate in $candidates) {
-                if (-not $candidate.ExecutablePath -or $candidate.ExecutablePath -notmatch '(?i)\\resources\\app\\extensions\\antigravity\\bin\\language_server_windows_x64\.exe$') { continue }
-                $owner = Invoke-CimMethod -InputObject $candidate -MethodName GetOwnerSid
-                if ($owner.Sid -ne $sid) { continue }
-                $match = [regex]::Match($candidate.CommandLine, '--csrf_token(?:=|\s+)([A-Za-z0-9_-]+)(?:\s|$)')
-                if (-not $match.Success) { continue }
-                $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $candidate.ProcessId -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1', '0.0.0.0', '::1', '::') } | Select-Object -ExpandProperty LocalPort -Unique | Sort-Object | Select-Object -First 4)
-                foreach ($port in $ports) { $rows += @{ port = [int]$port; csrfToken = $match.Groups[1].Value } }
-                if ($rows.Count -ge 12) { break }
-            }
-            ConvertTo-Json -InputObject @($rows) -Compress
-            """;
-        var start = new ProcessStartInfo
-        {
-            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        start.ArgumentList.Add("-NoLogo");
-        start.ArgumentList.Add("-NoProfile");
-        start.ArgumentList.Add("-NonInteractive");
-        start.ArgumentList.Add("-EncodedCommand");
-        start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
-        using var process = new Process { StartInfo = start };
-        try
-        {
-            if (!process.Start()) return [];
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            var output = await outputTask;
-            _ = await errorTask;
-            if (process.ExitCode != 0 || output.Length > 65536) return [];
-            using var document = JsonDocument.Parse(output);
-            if (document.RootElement.ValueKind != JsonValueKind.Array) return [];
-            var result = new List<Connection>();
-            foreach (var row in document.RootElement.EnumerateArray().Take(12))
-            {
-                var port = JsonValue.Number(row, "port");
-                var token = JsonValue.String(row, "csrfToken");
-                if (port is >= 1 and <= 65535 && port.Value == (int)port.Value &&
-                    token is { Length: > 0 and <= 4096 } && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
-                    result.Add(new((int)port.Value, token));
-            }
-            return result;
-        }
-        catch
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
-            return [];
-        }
-    }
 }

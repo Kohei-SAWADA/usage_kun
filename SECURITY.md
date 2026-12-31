@@ -1,24 +1,20 @@
 # Security Policy
 
-## Reporting A Vulnerability
+## Reporting a vulnerability
 
-Please open a private security advisory if the repository is hosted on GitHub with that feature enabled. If private advisories are not available, open an issue with a minimal description and avoid posting secrets, tokens, or logs that contain credentials.
+Please use a private GitHub security advisory if available. Otherwise open an issue with a minimal description. Include the platform, app version and affected source. Keep credentials, raw logs, CLI output and private account details out of public reports.
 
-Useful reports include:
+Examples include unauthorized source access, credential leakage, sending tokens to the wrong endpoint, unexpected cookie access, or running an unverified executable.
 
-- credential leakage
-- accidental logging of tokens or credentials
-- unexpected browser cookie access
-- sending provider tokens to the wrong endpoint
-- reading files outside the documented local usage paths
+## Supported versions
 
-## Supported Versions
+Security fixes generally target the `main` branch. For Windows, use the latest release to receive updates to the bundled .NET runtime.
 
-This project is currently a small personal utility. Security fixes are expected to target the `main` branch.
+## Security principles
 
-## Security Principles
+- Keep provider credentials separate. Never log or persist credentials, read browser cookies, or use a Claude or Codex token outside its provider's usage endpoint.
+- On Windows, require saved **Start sync** approval and check source selection and provider visibility. Preselected boxes alone cannot authorize access. Existing approvals can carry over during upgrades.
+- On Windows v0.4.10, run only the supported Antigravity CLI at its expected path after verifying its pinned SHA-512 digest. Launch without a shell, limit output and execution time, and suppress raw output. A different CLI build must fail closed. Do not bypass the check by searching `PATH`.
+- On macOS, respect Keychain denial and keep the Antigravity server's temporary CSRF credential in memory. Send it only to the verified local server.
 
-- Tokens must not be logged.
-- CLI sign-in tokens must be read-only and used only for enabled sync sources. macOS official sync is opt-in; Windows release 0.4.7 checks sync selections by default but requires explicit, successfully saved Start sync approval before reading sources, credentials, or making requests. Existing explicit off choices remain off. Windows v0.4.7 includes this approval gate.
-- Provider data must not be mixed across providers.
-- Browser cookie access is not implemented. Any future browser-cookie feature should go through a separate security review before release.
+See [Privacy](PRIVACY.md) for the data each source can access and the separate responsibilities of the Antigravity CLI.

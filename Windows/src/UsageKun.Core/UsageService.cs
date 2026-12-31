@@ -11,8 +11,14 @@ public interface ILocalLogUsageService : IUsageService
     Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now, bool codexEnabled, bool claudeEnabled);
 }
 
+public enum TrayOrigin { Unspecified, LocalLogs, UsageScreen, OfficialCli }
+
 /// One provider line for the tray tooltip/icon; mirrors MenuBarEntry on macOS.
-public sealed record TrayEntry(string Mark, double? PercentLeft, UsageStatus Status);
+public sealed record TrayEntry(string Mark, double? PercentLeft, UsageStatus Status, bool IsLocal = false)
+{
+    public TrayOrigin Origin { get; internal init; }
+    public string PercentDisplay => Origin == TrayOrigin.OfficialCli ? Format.CliPercent(PercentLeft) : Format.Percent(PercentLeft, IsLocal);
+}
 
 public sealed class MockUsageService : IUsageService
 {
@@ -65,7 +71,7 @@ public sealed class CompositeUsageService : IUsageService
         _configStore = configStore;
         _localLogService = localLogService ?? new LocalLogUsageService();
         _officialService = officialService ?? new CLIOAuthUsageService();
-        _antigravityService = antigravityService ?? new AntigravityUsageService();
+        _antigravityService = antigravityService ?? new OfficialAntigravityService(configStore, configStore);
     }
 
     public async Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now)
@@ -74,11 +80,15 @@ public sealed class CompositeUsageService : IUsageService
         // Guard every entry path before local logs, credential discovery, or HTTP.
         if (!config.SyncApproved) return ApprovalRequiredSnapshots(config, now);
         _localLogService.ClaudePlanOverride = config.ClaudePlanOverride;
-        var local = config.LocalLogEnabled
-            ? await _localLogService.SnapshotsAsync(now, config.CodexProviderEnabled, config.ClaudeProviderEnabled)
-            : Array.Empty<UsageSnapshot>();
+        // Historical logs cannot establish the signed-in account's quota.
+        // Skip both the scan and the SQLite query when their results cannot be used.
+        var localCodex = config.LocalLogEnabled && config.CodexProviderEnabled && !config.CodexOfficialUsageEnabled;
+        var localClaude = config.LocalLogEnabled && config.ClaudeProviderEnabled && !config.ClaudeOfficialUsageEnabled;
+        var local = localCodex || localClaude
+            ? _localLogService.SnapshotsAsync(now, localCodex, localClaude)
+            : null;
         var tasks = new List<Task<UsageSnapshot>>();
-        foreach (var provider in new[] { UsageProvider.Codex, UsageProvider.Claude, UsageProvider.Antigravity })
+        foreach (var provider in UsageProviderInfo.DisplayOrder)
         {
             if (!config.IsProviderEnabled(provider)) continue;
             tasks.Add(ReadProviderAsync(provider));
@@ -89,8 +99,7 @@ public sealed class CompositeUsageService : IUsageService
         {
             if (provider == UsageProvider.Antigravity)
                 return config.AntigravityUsageEnabled ? await _antigravityService.SnapshotAsync(now) :
-                    AntigravityUsageService.Unavailable(now, "Enable Antigravity sync in Settings, then open and sign in to Antigravity IDE in Windows.");
-            var estimate = local.FirstOrDefault(snapshot => snapshot.Provider == provider);
+                    OfficialAntigravityService.Disabled(now);
             var officialEnabled = provider == UsageProvider.Claude ? config.ClaudeOfficialUsageEnabled : config.CodexOfficialUsageEnabled;
             if (officialEnabled)
             {
@@ -100,22 +109,15 @@ public sealed class CompositeUsageService : IUsageService
                     return official;
                 }
                 var reason = result.FailureReason ?? "The usage provider returned an unexpected result.";
-                if (estimate != null)
-                    return estimate with
-                    {
-                        Status = UsageStatus.Unknown, Percent = null, Used = null, ResetAt = null,
-                        Weekly = estimate.Weekly == null ? null : new UsageWindow(null, null, estimate.Weekly.Detail),
-                        SecondaryValue = "--",
-                        Message = (estimate.Message is { Length: > 0 } text ? text + " " : "") +
-                            "Official sync unavailable: " + reason + " Current quota is unknown."
-                    };
                 return new UsageSnapshot
                 {
-                    Provider = provider, Status = UsageStatus.Error, UpdatedAt = now,
+                    Provider = provider, Status = config.LocalLogEnabled ? UsageStatus.Unknown : UsageStatus.Error, UpdatedAt = now,
                     Source = provider == UsageProvider.Claude ? "Claude official usage API" : "Codex official usage API",
-                    Unit = "%", MetricTitle = "Usage left", Message = reason
+                    Unit = "%", MetricTitle = "Usage left",
+                    Message = "Official sync unavailable: " + reason + " Current quota is unknown."
                 };
             }
+            var estimate = local == null ? null : (await local).FirstOrDefault(snapshot => snapshot.Provider == provider);
             return estimate ?? new UsageSnapshot
             {
                 Provider = provider, Status = UsageStatus.Unknown, UpdatedAt = now,
@@ -126,7 +128,7 @@ public sealed class CompositeUsageService : IUsageService
     }
 
     internal static IReadOnlyList<UsageSnapshot> ApprovalRequiredSnapshots(AppConfig config, DateTimeOffset now) =>
-        new[] { UsageProvider.Codex, UsageProvider.Claude, UsageProvider.Antigravity }
+        UsageProviderInfo.DisplayOrder
             .Where(config.IsProviderEnabled).Select(provider => new UsageSnapshot
             {
                 Provider = provider, Status = UsageStatus.Unknown, UpdatedAt = now,
@@ -170,7 +172,7 @@ public sealed class UsageStore
     {
         var entries = new List<TrayEntry>();
 
-        foreach (var provider in new[] { UsageProvider.Claude, UsageProvider.Codex, UsageProvider.Antigravity })
+        foreach (var provider in UsageProviderInfo.DisplayOrder)
         {
             if (snapshots.FirstOrDefault(snapshot => snapshot.Provider == provider) is not { } snapshot)
             {
@@ -185,7 +187,19 @@ public sealed class UsageStore
                 ? Math.Min(primary, snapshot.Weekly?.PercentLeft ?? 100)
                 : null;
 
-            entries.Add(new TrayEntry(provider.Mark(), effectivePercent, snapshot.Status));
+            // A local reading may come from a visible card or a log. Never
+            // forward free-form source details or labels to the tray.
+            var origin = (provider, snapshot.LocalLabel) switch
+            {
+                (UsageProvider.Antigravity, null) when snapshot.IsOfficialCli => TrayOrigin.OfficialCli,
+                (UsageProvider.Antigravity, "Usage screen") => TrayOrigin.UsageScreen,
+                (UsageProvider.Codex or UsageProvider.Claude, "Local log" or "Local estimate") => TrayOrigin.LocalLogs,
+                _ => TrayOrigin.Unspecified
+            };
+            entries.Add(new TrayEntry(provider.Mark(), effectivePercent, snapshot.Status, snapshot.LocalLabel != null)
+            {
+                Origin = origin
+            });
         }
 
         return entries;
@@ -230,6 +244,10 @@ public sealed class UsageStore
         }
     }
 
+    // Startup and the WPF timer must never queue a second refresh during a slow request.
+    public Task RefreshIfIdleAsync() => Config.SyncApproved && !IsRefreshing
+        ? RefreshAsync() : Task.CompletedTask;
+
     public async Task RefreshAsync()
     {
         if (!HasSyncApproval()) return;
@@ -252,7 +270,8 @@ public sealed class UsageStore
                 {
                     // Log parsing is file-heavy; keep it off the UI thread.
                     var result = await Task.Run(() => _service.SnapshotsAsync(DateTimeOffset.Now));
-                    if (revision == _configRevision)
+                    // Approval may have been removed while a provider was responding.
+                    if (revision == _configRevision && HasSyncApproval())
                     {
                         var now = DateTimeOffset.Now;
                         Snapshots = result.Where(snapshot => Config.IsProviderEnabled(snapshot.Provider))
@@ -263,11 +282,11 @@ public sealed class UsageStore
                 catch
                 {
                     // Provider failures must never crash the app or expose diagnostics.
-                    if (revision == _configRevision)
+                    if (revision == _configRevision && HasSyncApproval())
                     {
                         LastErrorMessage = RefreshFailureMessage;
                         // A retained old value must not look like a successful current reading.
-                        Snapshots = new[] { UsageProvider.Codex, UsageProvider.Claude, UsageProvider.Antigravity }
+                        Snapshots = UsageProviderInfo.DisplayOrder
                             .Where(Config.IsProviderEnabled)
                             .Select(provider => UnknownAfterFailure(provider, DateTimeOffset.Now)).ToArray();
                     }
@@ -294,9 +313,36 @@ public sealed class UsageStore
         return false;
     }
 
+    // A 60-minute poll interval can outlast both a reset and our 30-minute
+    // freshness limit. Expire affected readings without starting another poll.
+    public void ExpireReadings(DateTimeOffset now)
+    {
+        if (!Config.SyncApproved) return;
+        UsageSnapshot[]? updated = null;
+        for (var i = 0; i < Snapshots.Count; i++)
+        {
+            var reading = Snapshots[i];
+            if (reading.Percent == null && reading.Weekly?.PercentLeft == null) continue;
+            var current = ValidateForDisplay(reading, now);
+            if (current == reading) continue;
+            updated ??= Snapshots.ToArray();
+            updated[i] = current;
+        }
+        if (updated == null) return;
+        Snapshots = updated;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public static UsageSnapshot ValidateForDisplay(UsageSnapshot snapshot, DateTimeOffset now)
     {
-        var stale = snapshot.UpdatedAt <= now.AddMinutes(-30) || snapshot.UpdatedAt > now.AddMinutes(5);
+        // A local activity summary can describe older events without claiming
+        // any current quota. Keep its provider-specific guidance intact.
+        if (snapshot.Status is UsageStatus.Unknown or UsageStatus.Error &&
+            snapshot.Percent == null && snapshot.ResetAt == null &&
+            snapshot.Weekly?.PercentLeft == null && snapshot.Weekly?.ResetAt == null)
+            return snapshot;
+        var stale = now - snapshot.UpdatedAt >= LocalLogUsageService.LocalQuotaMaximumAge ||
+            snapshot.UpdatedAt - now > LocalLogUsageService.LocalClockSkewTolerance;
         var primary = snapshot.Percent is { } percent && Format.IsValidPercent(percent) && !stale &&
             (snapshot.ResetAt == null || snapshot.ResetAt > now) ? snapshot.Percent : null;
         var weekly = snapshot.Weekly;
@@ -306,11 +352,12 @@ public sealed class UsageStore
         if (primary == snapshot.Percent && weekly == snapshot.Weekly && !stale) return snapshot;
         return snapshot with
         {
-            Percent = primary, Used = snapshot.Unit == "%" ? primary : snapshot.Used,
+            Percent = primary, Used = snapshot.IsOfficialCli ? 100 - primary : snapshot.Unit == "%" ? primary : snapshot.Used,
             ResetAt = primary == null ? null : snapshot.ResetAt, Weekly = weekly,
-            Status = UsageStatus.Unknown, SecondaryValue = primary == null ? "unknown" : snapshot.SecondaryValue,
-            Message = (snapshot.Message is { Length: > 0 } message ? message + " " : "") +
-                "Some quota is stale, expired, or invalid. Refresh for a current reading; missing values remain unknown."
+            Status = snapshot.IsOfficialCli && (primary <= 15 || weekly?.PercentLeft <= 15)
+                ? UsageStatus.Critical : UsageStatus.Unknown,
+            SecondaryValue = primary == null ? "unknown" : snapshot.SecondaryValue,
+            Message = "Some quota is stale, expired, or invalid. Refresh for a current reading."
         };
     }
 
@@ -384,13 +431,23 @@ public sealed class UsageStore
             return false;
         }
 
-        _configRevision++;
+        // A display change should neither restart a scan nor discard a pending reading.
+        var needsRefresh = approveSync || config.SyncApproved != Config.SyncApproved
+            || config.LocalLogEnabled != Config.LocalLogEnabled
+            || config.CodexOfficialUsageEnabled != Config.CodexOfficialUsageEnabled
+            || config.ClaudeOfficialUsageEnabled != Config.ClaudeOfficialUsageEnabled
+            || config.AntigravityUsageEnabled != Config.AntigravityUsageEnabled
+            || config.ClaudePlanOverride != Config.ClaudePlanOverride
+            || UsageProviderInfo.DisplayOrder.Any(p => config.IsProviderEnabled(p) != Config.IsProviderEnabled(p));
+        if (needsRefresh) _configRevision++;
         Config = config;
         Snapshots = config.SyncApproved
-            ? Snapshots.Where(snapshot => config.IsProviderEnabled(snapshot.Provider)).ToArray()
+            ? Snapshots.Where(snapshot => config.IsProviderEnabled(snapshot.Provider))
+                .Select(snapshot => snapshot.IsOfficialCli && !config.AntigravityUsageEnabled
+                    ? OfficialAntigravityService.Disabled(DateTimeOffset.Now) : snapshot).ToArray()
             : CompositeUsageService.ApprovalRequiredSnapshots(config, DateTimeOffset.Now);
         Changed?.Invoke(this, EventArgs.Empty);
-        if (config.SyncApproved) _ = RefreshAsync();
+        if (config.SyncApproved && needsRefresh) _ = RefreshAsync();
         return true;
     }
 }

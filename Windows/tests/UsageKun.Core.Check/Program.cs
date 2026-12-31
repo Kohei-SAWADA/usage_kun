@@ -26,9 +26,26 @@ CheckFormatting();
 CheckWindowLabelsAndOfficialParsers();
 await CheckCodexWindowVariants();
 CheckAntigravityQuota();
+AntigravityChecks.Run();
+AntigravityTcpChecks.Run();
+AntigravityDesktopChecks.Run();
+await AntigravitySourceChecks.RunAsync();
+AntigravityPathChecks.Run();
+PinnedAntigravityChecks.Run();
+AntigravityLabelChecks.Run();
+AntigravityAmountChecks.Run();
+await AntigravityProbeChecks.RunAsync();
+AntigravityCliChecks.Run();
+await OfficialQuotaChecks.RunAsync();
+await OfficialIntegrationChecks.RunAsync();
+await OfficialRefreshSafetyChecks.RunAsync();
+await ManualCliChecks.RunAsync();
 await CheckOfficialTransport();
 await CheckSyncSourceSelection();
 await CheckRefreshConfigurationRace();
+await CheckRevokedApprovalDuringRefresh();
+await CheckIdleExpiry();
+await CheckPresentationOnlySave();
 await CheckRefreshFailureRecovery();
 await CheckQuotaRefreshSafety();
 await CheckFailedOfficialDoesNotBorrowLocalQuota();
@@ -116,6 +133,10 @@ static void CheckConfigSchema()
         var legacy = store.Load();
         Expect(!legacy.LocalLogEnabled, "legacy config values should decode");
         Expect(legacy.RefreshIntervalMinutes == 10, "explicit interval should decode");
+        File.WriteAllText(store.ConfigPath, """{"refreshIntervalMinutes":2147483647}""");
+        Expect(store.Load().RefreshIntervalMinutes == 60, "oversized intervals must be safe for the dispatcher timer");
+        Expect(new AppConfig { RefreshIntervalMinutes = -1 }.RefreshIntervalMinutes == 1,
+            "nonpositive refresh intervals cannot create a busy loop");
         Expect(legacy.DesktopWidgetEnabled, "desktop widget should default on for legacy config");
         Expect(!new AppConfig().AlwaysOnTop && !legacy.AlwaysOnTop,
             "always-on-top should default off for fresh and legacy config");
@@ -584,9 +605,18 @@ static void CheckTrayEntries()
     var entries = UsageStore.TrayEntriesFor(snapshots);
 
     Expect(entries.Count == 2, "tray entries should include Claude and Codex");
-    Expect(entries.Select(entry => entry.Mark).SequenceEqual(["C", "X"]), "tray entry order should be C then X");
-    ExpectClose(entries[0].PercentLeft, 40, "Claude tray percent should use the constrained weekly value");
-    ExpectClose(entries[1].PercentLeft, 41, "Codex tray percent should use the primary value");
+    Expect(entries.Select(entry => entry.Mark).SequenceEqual(["X", "C"]), "tray order starts with Codex then Claude");
+    ExpectClose(entries[0].PercentLeft, 41, "Codex tray percent should use the primary value");
+    ExpectClose(entries[1].PercentLeft, 40, "Claude tray percent should use the constrained weekly value");
+    var local = snapshots[1] with { LocalLabel = "Local log", Weekly = new UsageWindow(24.2, null) };
+    var partial = snapshots[0] with { Provider = UsageProvider.Antigravity, Weekly = null };
+    var tray = UsageStore.TrayEntriesFor([partial, snapshots[0], local]);
+    Expect(tray.Select(entry => entry.Mark).SequenceEqual(["X", "C", "A"]) &&
+        partial.Provider.DisplayName() == "Antigravity", "consistent provider order and Antigravity name");
+    Expect(local.PercentDisplay == "~41%" && local.UsedDisplay == "~41%" && local.WeeklyPercentDisplay == "~24.2%"
+        && tray[0].IsLocal && tray[0].PercentDisplay == "~24.2%", "local numbers carry the marker on every surface");
+    Expect(tray[1].PercentDisplay == "40%" && !tray[1].IsLocal && tray[2].PercentDisplay == "--%" &&
+        (local with { Percent = null }).PercentDisplay == "--%", "official and unknown values have no local prefix");
 }
 
 static void CheckFormatting()
@@ -599,6 +629,8 @@ static void CheckFormatting()
     Expect(Format.RelativeReset(now.AddMinutes(185), now) == "3h 5m", "reset text should be h/m");
     Expect(Format.RelativeReset(now.AddMinutes(-5), now) == "0m", "past reset should clamp to 0m");
     Expect(Format.WidgetReset(now.AddDays(2).AddHours(4), now) == "2d 4h", "widget reset should show days");
+    Expect(Format.WidgetReset(now.AddSeconds(59), now) == "<1m" && Format.WidgetReset(now, now) == "0m",
+        "an imminent reset must be distinguishable from a passed reset");
 }
 
 // Raw-string interpolation cannot express JSON lines ending in }}}} (CS9007),
@@ -678,6 +710,8 @@ static void CheckWindowLabelsAndOfficialParsers()
         Provider = UsageProvider.Codex, Status = UsageStatus.Ok, UpdatedAt = now, PrimaryWindowMinutes = minutes
     };
     Expect(Snapshot(null).PrimaryWindowLabel == "LIMIT", "unknown Codex window must never imply 5h");
+    Expect(Snapshot(null).PrimaryMetricTitle == "Codex limit" && Snapshot(300).PrimaryMetricTitle == "Codex 5h" &&
+        Snapshot(10080).PrimaryMetricTitle == "Codex 1w", "Codex headings follow the selected window");
     Expect(Snapshot(300).PrimaryWindowLabel == "5H" && Snapshot(300).PrimaryWindowTitle == "5-HOUR", "5h metadata should label 5H");
     Expect(Snapshot(10080).PrimaryWindowLabel == "1W" && Snapshot(10080).PrimaryWindowTitle == "1-WEEK", "weekly metadata should label 1W");
     Expect(Snapshot(1440).PrimaryWindowLabel == "1D" && Snapshot(90).PrimaryWindowLabel == "90M", "variable durations should remain exact");
@@ -857,6 +891,79 @@ static async Task CheckRefreshConfigurationRace()
     finally { TryDelete(home); }
 }
 
+static async Task CheckRevokedApprovalDuringRefresh()
+{
+    var home = TemporaryHome();
+    try
+    {
+        var config = new AppConfigStore(Path.Combine(home, "config.json"));
+        config.SaveWithSyncApproval(new AppConfig());
+        var service = new DelayedFixtureService();
+        var store = new UsageStore(service, config);
+        var pending = store.RefreshAsync();
+        await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        File.Delete(config.ConfigPath);
+        service.Release.TrySetResult();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Expect(!store.IsRefreshing && !store.Config.SyncApproved && store.UpdatedAt == null &&
+            store.Snapshots.Count == 2 && store.Snapshots.All(s => s.Source == "not started" && s.Percent == null),
+            "revoking approval during a read must suppress its result");
+    }
+    finally { TryDelete(home); }
+}
+
+static async Task CheckIdleExpiry()
+{
+    var home = TemporaryHome();
+    try
+    {
+        var config = new AppConfigStore(Path.Combine(home, "config.json"));
+        config.SaveWithSyncApproval(new AppConfig { RefreshIntervalMinutes = 60, ClaudeProviderEnabled = false });
+        var service = new ExpiryFixtureService();
+        var store = new UsageStore(service, config);
+        await store.RefreshAsync();
+        var stamp = store.Snapshots.Single().UpdatedAt;
+        var updates = 0;
+        store.Changed += (_, _) => updates++;
+        store.ExpireReadings(stamp.AddMinutes(4));
+        Expect(updates == 0 && store.MostConstrainedPercent == 34, "no redraw before quota expiration");
+        store.ExpireReadings(stamp.AddMinutes(5));
+        Expect(updates == 1 && store.MostConstrainedPercent == null && store.Snapshots.Single().Percent == null &&
+            store.Snapshots.Single().Weekly?.PercentLeft == 87, "expire only the elapsed window between scheduled polls");
+        store.ExpireReadings(stamp.AddMinutes(30));
+        store.ExpireReadings(stamp.AddMinutes(31));
+        Expect(updates == 2 && service.Count == 1 && store.UpdatedAt == stamp &&
+            store.Snapshots.Single().Weekly?.PercentLeft == null, "aging an idle reading must neither poll nor advance its timestamp");
+    }
+    finally { TryDelete(home); }
+}
+
+static async Task CheckPresentationOnlySave()
+{
+    var home = TemporaryHome();
+    try
+    {
+        var configStore = new AppConfigStore(Path.Combine(home, "config.json"));
+        configStore.SaveWithSyncApproval(new AppConfig());
+        var service = new DelayedFixtureService();
+        var store = new UsageStore(service, configStore);
+        var refresh = store.RefreshAsync();
+        await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var display = store.Config.Clone();
+        display.AlwaysOnTop = true;
+        display.DesktopWidgetEnabled = false;
+        display.RefreshIntervalMinutes = 10;
+        store.UpdateConfig(display);
+        service.Release.TrySetResult();
+        await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+        Expect(store.Snapshots.Count == 2 && service.Count == 1 && configStore.Load().AlwaysOnTop,
+            "display-only saves must keep the in-flight result without a second poll");
+        store.UpdateConfig(display);
+        Expect(!store.IsRefreshing && service.Count == 1, "repeated Save should not start a scan");
+    }
+    finally { TryDelete(home); }
+}
+
 static async Task CheckRefreshFailureRecovery()
 {
     var home = TemporaryHome();
@@ -880,6 +987,11 @@ static async Task CheckRefreshFailureRecovery()
 static async Task CheckQuotaRefreshSafety()
 {
     var now = DateTimeOffset.Now;
+    var activity = new UsageSnapshot { Provider = UsageProvider.Claude, Status = UsageStatus.Unknown,
+        UpdatedAt = now.AddHours(-2), LocalLabel = "Local estimate", Message = "Token and cost estimate",
+        Weekly = new UsageWindow(null, null, "100 logged tok this week") };
+    Expect(UsageStore.ValidateForDisplay(activity, now) == activity,
+        "older local activity with no quota keeps its guidance and token counts");
     var known = new UsageSnapshot { Provider = UsageProvider.Codex, Status = UsageStatus.Ok,
         UpdatedAt = now, Percent = 95, Used = 95, Unit = "%", PrimaryWindowMinutes = 300,
         ResetAt = now.AddHours(1), Weekly = new UsageWindow(84, now.AddDays(1)) };
@@ -935,7 +1047,8 @@ static async Task CheckFailedOfficialDoesNotBorrowLocalQuota()
         var snapshot = (await service.SnapshotsAsync(now)).Single();
         Expect(snapshot.Percent == null && snapshot.Weekly?.PercentLeft == null && snapshot.Status == UsageStatus.Unknown,
             "failed authenticated sync must not borrow100 from unverified previous-account local logs");
-        Expect(snapshot.Message?.Contains("Current quota is unknown") == true,
+        Expect(snapshot.Message?.StartsWith("Official sync unavailable") == true &&
+            snapshot.Message.Contains("Current quota is unknown") && !snapshot.Message.Contains("Recorded used"),
             "unavailable current account quota should explain the unknown reading");
     }
     finally { TryDelete(home); }
@@ -1016,6 +1129,20 @@ sealed class FixtureAntigravityService : IAntigravityUsageService
             Provider = UsageProvider.Antigravity, Status = UsageStatus.Ok, UpdatedAt = now,
             Percent = 70, Weekly = new UsageWindow(60, null), Source = "fixture"
         });
+    }
+}
+
+sealed class ExpiryFixtureService : IUsageService
+{
+    public int Count { get; private set; }
+    public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now)
+    {
+        Count++;
+        return Task.FromResult<IReadOnlyList<UsageSnapshot>>([new UsageSnapshot
+        {
+            Provider = UsageProvider.Codex, Status = UsageStatus.Warning, UpdatedAt = now,
+            Percent = 34, ResetAt = now.AddMinutes(5), Weekly = new UsageWindow(87, now.AddDays(4))
+        }]);
     }
 }
 

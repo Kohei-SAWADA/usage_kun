@@ -10,12 +10,22 @@
     <AssemblyName>UsageKun</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.4.8-net10-test.1</Version>
+    <Version>0.4.10</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Lets the project at least compile on macOS/Linux dev machines. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <!-- Keep normal builds usable by the WPF test host. Only publish bundles
+       the runtime, desktop framework and native dependencies such as SQLite. -->
+  <PropertyGroup>
+    <PublishSelfContained>true</PublishSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <Target Name="ValidateWindowsArchitecture" BeforeTargets="PrepareForBuild;Publish">
@@ -31,6 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UsageKun.UI.Check" />
     <ProjectReference Include="..\UsageKun.Core\UsageKun.Core.csproj" />
   </ItemGroup>
 

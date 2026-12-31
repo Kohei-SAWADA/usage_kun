@@ -1,59 +1,58 @@
 #!/usr/bin/env pwsh
 #Requires -Version 7
-<#
-Builds the Windows release zip, the counterpart of package_release_zip.sh.
-
-Usage (from the repository root, on Windows with the .NET 10 SDK):
-  pwsh ./Scripts/package_windows.ps1                      # self-contained win-x64
-  pwsh ./Scripts/package_windows.ps1 -FrameworkDependent  # small zip, needs .NET 10 runtime
-
-Produces UsageKun-Windows-x64.zip for Windows on Intel / AMD in the repository root.
-#>
+# Package one executable for Intel and AMD x64 PCs. No separate runtime is needed.
 param(
     [ValidateSet("win-x64")]
-    [string]$Runtime = "win-x64",
-    [switch]$FrameworkDependent
+    [string]$Runtime = "win-x64"
 )
 
 $ErrorActionPreference = "Stop"
-
 $rootDir = Split-Path -Parent $PSScriptRoot
-$appProject = Join-Path $rootDir "Windows/src/UsageKun.App"
-$checkProject = Join-Path $rootDir "Windows/tests/UsageKun.Core.Check"
-$publishDir = Join-Path $rootDir "Windows/publish/$Runtime"
-$archLabel = $Runtime -replace '^win-', ''
-$zipPath = Join-Path $rootDir "UsageKun-Windows-$archLabel.zip"
+$zipName = "UsageKun-Windows-x64.zip"
+$zipPath = Join-Path $rootDir $zipName
+$stage = Join-Path ([IO.Path]::GetTempPath()) ("usage-kun-" + [guid]::NewGuid())
+$publishDir = Join-Path $stage "publish"
 
-# Core-logic check first; a release zip must never ship failing core logic.
-dotnet run --project $checkProject -c Release
-if ($LASTEXITCODE -ne 0) {
-    throw "UsageKun.Core.Check failed; not packaging."
+# Resolve the repository's pinned SDK even when invoked from another folder.
+Push-Location -LiteralPath $rootDir
+try {
+    dotnet run --project Windows/tests/UsageKun.Core.Check -c Release
+    if ($LASTEXITCODE -ne 0) { throw "UsageKun.Core.Check failed." }
+
+    dotnet publish Windows/src/UsageKun.App -c Release -r $Runtime `
+        --self-contained true -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false `
+        -p:DebugType=none -o $publishDir
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
+
+    $exe = Join-Path $publishDir "UsageKun.exe"
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or
+        @(Get-ChildItem -LiteralPath $publishDir -Force).Count -ne 1) {
+        throw "Expected a single UsageKun.exe with all native dependencies bundled."
+    }
+    $config = Get-Content "Windows/src/UsageKun.App/bin/Release/net10.0-windows/$Runtime/UsageKun.runtimeconfig.json" -Raw | ConvertFrom-Json
+    $included = $config.runtimeOptions.includedFrameworks
+    foreach ($name in "Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App") {
+        if (!($included | Where-Object { $_.name -eq $name -and $_.version -like "10.*" })) {
+            throw "Missing bundled framework: $name"
+        }
+    }
+    if ($IsWindows) {
+        # Invalid arguments exit before config, provider or tray initialization.
+        $smoke = Start-Process -FilePath $exe -ArgumentList "--invalid-package-check" -PassThru
+        if (!$smoke.WaitForExit(30000) -or $smoke.ExitCode -ne 2) {
+            throw "Packaged Windows app did not reach its argument check."
+        }
+    }
+
+    $archive = Join-Path $stage $zipName
+    Compress-Archive -LiteralPath $exe -DestinationPath $archive
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    Move-Item -LiteralPath $archive -Destination $zipPath -Force
+    "$hash  $zipName" | Set-Content -Encoding ascii -LiteralPath "$zipPath.sha256"
+    Write-Host "Built $zipPath"
 }
-
-if (Test-Path $publishDir) {
-    Remove-Item -Recurse -Force $publishDir
+finally {
+    Pop-Location
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
-
-$selfContained = -not $FrameworkDependent
-dotnet publish $appProject `
-    -c Release `
-    -r $Runtime `
-    --self-contained $selfContained `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:DebugType=none `
-    -o $publishDir
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish failed."
-}
-
-if (Test-Path $zipPath) {
-    Remove-Item -Force $zipPath
-}
-$exePath = Join-Path $publishDir "UsageKun.exe"
-if (-not (Test-Path $exePath)) { throw "Published UsageKun.exe is missing." }
-Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath
-$hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $(Split-Path -Leaf $zipPath)" | Set-Content -Encoding ascii "$zipPath.sha256"
-
-Write-Host "Built $zipPath"

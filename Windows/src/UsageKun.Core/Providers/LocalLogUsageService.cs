@@ -14,6 +14,9 @@ namespace UsageKun.Core;
 public sealed class LocalLogUsageService : ILocalLogUsageService
 {
     private readonly string _home;
+    private readonly object _readLock = new();
+    private readonly IncrementalJsonlReader<CodexRateLimitSnapshot> _codexLogs = new("rate_limits", CodexRow);
+    private readonly IncrementalJsonlReader<ClaudeUsageEvent> _claudeLogs = new("usage", ClaudeRow);
     internal static readonly TimeSpan LocalQuotaMaximumAge = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan LocalClockSkewTolerance = TimeSpan.FromMinutes(5);
 
@@ -31,13 +34,19 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
     public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now) =>
         SnapshotsAsync(now, codexEnabled: true, claudeEnabled: true);
 
-    public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now, bool codexEnabled, bool claudeEnabled)
-    {
-        var snapshots = new List<UsageSnapshot>();
-        if (codexEnabled) snapshots.Add(CodexSnapshot(now));
-        if (claudeEnabled) snapshots.Add(ClaudeSnapshot(now));
-        return Task.FromResult<IReadOnlyList<UsageSnapshot>>(snapshots);
-    }
+    public Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now, bool codexEnabled, bool claudeEnabled) =>
+        Task.Run<IReadOnlyList<UsageSnapshot>>(() =>
+        {
+            // Keep synchronous SQLite and JSONL work off the dispatcher, even
+            // for direct callers. The readers belong to this service instance.
+            lock (_readLock)
+            {
+                var snapshots = new List<UsageSnapshot>();
+                if (codexEnabled) snapshots.Add(CodexSnapshot(now));
+                if (claudeEnabled) snapshots.Add(ClaudeSnapshot(now));
+                return snapshots;
+            }
+        });
 
     public static double ClaudeCostEstimateUsd(
         string? model,
@@ -56,12 +65,11 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
 
     private UsageSnapshot CodexSnapshot(DateTimeOffset now)
     {
-        if (LatestCodexRateLimit() is { } rateLimit)
+        if (LatestCodexRateLimit(now) is { } rateLimit)
         {
             var primary = rateLimit.Primary;
             var secondary = rateLimit.Secondary;
-            var age = now - rateLimit.UpdatedAt;
-            var stale = age >= LocalQuotaMaximumAge || age < -LocalClockSkewTolerance;
+            var stale = now - rateLimit.UpdatedAt >= LocalQuotaMaximumAge;
             var primaryExpired = primary.ResetsAt is { } primaryReset && primaryReset <= now;
             double? leftPercent = stale || primaryExpired ? null : primary.LeftPercent;
             var resetAt = leftPercent != null ? primary.ResetsAt : null;
@@ -78,7 +86,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
                     secondaryLeft != null ? secondary.ResetsAt : null,
                     secondaryExpired ? "Recorded weekly window expired; refresh Codex usage." : null);
             }
-            else if (primary.WindowMinutes == 300 || rateLimit.HasUnknownSecondary)
+            else if (primary.WindowMinutes != 10080 && (primary.WindowMinutes == 300 || rateLimit.HasUnknownSecondary))
             {
                 // A 5h reading alone does not establish the constraining weekly
                 // quota. Keep its absence visible instead of assuming 100%.
@@ -86,7 +94,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
             }
 
             var message = stale
-                ? "Recorded Codex quota is stale or has an invalid timestamp. Remaining quota is unknown; refresh Codex usage."
+                ? "Recorded Codex quota is stale. Remaining quota is unknown; refresh Codex usage."
                 : primaryExpired
                 ? "The recorded Codex usage window expired. Remaining quota is unknown until a new limit is recorded."
                 : $"Last recorded remaining quota from Codex General usage limits. Recorded used value is {primary.UsedPercent.ToString("0.#", CultureInfo.InvariantCulture)}%.";
@@ -94,11 +102,13 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
                 message += " Usage in other sessions or devices may have changed since this reading.";
             if (secondaryExpired)
                 message += " The recorded weekly quota also needs a new reading.";
+            if (rateLimit.HasUnknownSecondary)
+                message += " Another quota window could not be identified. Refresh Codex usage.";
 
             return new UsageSnapshot
             {
                 Provider = UsageProvider.Codex,
-                Status = leftPercent is { } left && (weekly == null || weekly.PercentLeft != null)
+                Status = leftPercent is { } left && !rateLimit.HasUnknownSecondary && weekly is not { PercentLeft: null }
                     ? UsageStatusRules.Status(left, weekly?.PercentLeft) : UsageStatus.Unknown,
                 Used = leftPercent,
                 Limit = null,
@@ -107,6 +117,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
                 UpdatedAt = rateLimit.UpdatedAt,
                 Message = message,
                 Source = rateLimit.Source,
+                LocalLabel = "Local log",
                 Unit = "%",
                 MetricTitle = primary.WindowMinutes == 10080 ? "1 week left" : "Usage left",
                 SecondaryTitle = "Reset",
@@ -125,7 +136,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
             Percent = null,
             ResetAt = null,
             UpdatedAt = now,
-            Message = "No Codex rate-limit logs found in this Windows profile. Start a Windows Codex conversation or enable official CLI sync in Settings.",
+            Message = "No usable Codex rate-limit logs found in this Windows profile. Start a Windows Codex conversation or enable official CLI sync in Settings.",
             Source = "local ~/.codex",
             Unit = null,
             MetricTitle = "Usage limit",
@@ -133,34 +144,23 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
         };
     }
 
-    private CodexRateLimitSnapshot? LatestCodexRateLimit()
+    private CodexRateLimitSnapshot? LatestCodexRateLimit(DateTimeOffset now)
     {
-        var latest = LatestCodexLiveRateLimit();
+        var latest = LatestCodexLiveRateLimit(now);
         var sessions = Path.Combine(_home, ".codex", "sessions");
-        if (!Directory.Exists(sessions))
+        var files = JsonlFiles(sessions).OrderByDescending(file => file.LastWriteTimeUtc).Take(50);
+        foreach (var snapshot in _codexLogs.Read(files))
         {
-            return latest;
-        }
-
-        var files = JsonlFiles(sessions)
-            .OrderByDescending(FileModificationDate)
-            .Take(50);
-
-        foreach (var file in files)
-        {
-            ReadCodexRateLimits(file, snapshot =>
-            {
-                if (latest == null || snapshot.UpdatedAt > latest.UpdatedAt)
-                {
-                    latest = snapshot;
-                }
-            });
+            // A clock error in one cached row must not hide every later append.
+            if (snapshot.UpdatedAt - now > LocalClockSkewTolerance) continue;
+            if (latest == null || snapshot.UpdatedAt > latest.UpdatedAt)
+                latest = snapshot;
         }
 
         return latest;
     }
 
-    private CodexRateLimitSnapshot? LatestCodexLiveRateLimit()
+    private CodexRateLimitSnapshot? LatestCodexLiveRateLimit(DateTimeOffset now)
     {
         var database = Path.Combine(_home, ".codex", "logs_2.sqlite");
         if (!File.Exists(database)) return null;
@@ -200,6 +200,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
                     var nanos = reader.GetInt64(1);
                     if (seconds <= 0 || nanos is < 0 or >= 1_000_000_000) continue;
                     var updatedAt = DateTimeOffset.FromUnixTimeSeconds(seconds).AddTicks(nanos / 100);
+                    if (updatedAt - now > LocalClockSkewTolerance) continue;
                     var body = reader.GetString(2);
                     const string marker = "websocket event: ";
                     var start = body.IndexOf(marker, StringComparison.Ordinal);
@@ -218,6 +219,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
                     return CodexSnapshotFromReading(reading, updatedAt, "Codex live rate limits");
                 }
                 catch (JsonException) { /* Ignore malformed or partially written events. */ }
+                catch (InvalidOperationException) { /* Ignore malformed JSON string values. */ }
                 catch (ArgumentOutOfRangeException) { /* Ignore invalid event timestamps. */ }
                 catch (InvalidCastException) { /* Ignore rows that do not match the log schema. */ }
                 catch (FormatException) { /* Ignore invalid timestamp columns. */ }
@@ -243,36 +245,18 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
         source,
         reading.HasUnknownSecondary || (reading.Secondary != null && reading.Secondary.WindowMinutes != 10080));
 
-    private static void ReadCodexRateLimits(string file, Action<CodexRateLimitSnapshot> onSnapshot)
+    private static CodexRateLimitSnapshot? CodexRow(JsonElement root)
     {
-        foreach (var line in ReadJsonlLines(file))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(line);
-                var root = document.RootElement;
-
-                if (root.ValueKind != JsonValueKind.Object ||
-                    !root.TryGetProperty("payload", out var payload) ||
-                    payload.ValueKind != JsonValueKind.Object ||
-                    GetString(payload, "type") != "token_count" ||
-                    !payload.TryGetProperty("rate_limits", out var rateLimits) ||
-                    rateLimits.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                if (!IsGeneralCodexLimit(GetString(rateLimits, "limit_id"))) continue;
-                // File modification time is not the time this usage was observed.
-                if (ParseDate(GetString(root, "timestamp")) is not { } updatedAt) continue;
-                if (CLIOAuthUsageService.ParseCodexWindows(rateLimits, updatedAt) is not { } reading) continue;
-                onSnapshot(CodexSnapshotFromReading(reading, updatedAt, "Codex session rate limits"));
-            }
-            catch (JsonException)
-            {
-                // Skip malformed lines; session files can be mid-write.
-            }
-        }
+        var payload = JsonValue.Property(root, "payload");
+        var limits = JsonValue.Property(payload, "rate_limits");
+        // A file's modification time cannot establish when the quota was
+        // observed. Relative resets stay anchored to the original event.
+        if (GetString(payload, "type") != "token_count" ||
+            !IsGeneralCodexLimit(GetString(limits, "limit_id")) ||
+            ParseDate(GetString(root, "timestamp")) is not { } recordedAt ||
+            CLIOAuthUsageService.ParseCodexWindows(limits, recordedAt) is not { } reading)
+            return null;
+        return CodexSnapshotFromReading(reading, recordedAt, "Codex session rate limits");
     }
 
     // MARK: - Claude
@@ -282,6 +266,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
         var projects = Path.Combine(_home, ".claude", "projects");
         if (!Directory.Exists(projects))
         {
+            _claudeLogs.Clear();
             return new UsageSnapshot
             {
                 Provider = UsageProvider.Claude,
@@ -303,12 +288,23 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
         var dayStart = StartOfDay(now);
         var weekStart = StartOfWeek(now);
 
-        foreach (var file in JsonlFiles(projects))
+        // Time cutoffs and cross-file deduplication still run on every
+        // refresh, including when all of the underlying rows were cached.
+        foreach (var row in _claudeLogs.Read(JsonlFiles(projects)))
         {
-            ReadClaudeJsonl(file, now, dayStart, weekStart, stats);
+            if (row.Timestamp - now > LocalClockSkewTolerance) continue;
+            if (row.RequestKey != null && !stats.SeenRequestKeys.Add(row.RequestKey)) continue;
+            stats.Events.Add(row);
+            if (stats.LastUpdated == null || row.Timestamp > stats.LastUpdated) stats.LastUpdated = row.Timestamp;
+            if (row.Timestamp >= weekStart) stats.WeekTokens += row.Tokens;
+            if (row.Timestamp >= dayStart)
+            {
+                stats.TodayEstimatedCost += row.EstimatedCost;
+                if (row.SessionId != null) stats.TodaySessions.Add(row.SessionId);
+            }
         }
 
-        if (stats.UsageEntries == 0)
+        if (stats.Events.Count == 0)
         {
             return new UsageSnapshot
             {
@@ -351,6 +347,7 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
             UpdatedAt = stats.LastUpdated ?? now,
             Message = message,
             Source = "local Claude conversation tokens",
+            LocalLabel = "Local estimate",
             Unit = "%",
             MetricTitle = "Usage left",
             SecondaryTitle = "Reset",
@@ -450,122 +447,38 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
         return new ClaudePlanResolution(ClaudePlanCaps.Pro, "estimated", "estimated");
     }
 
-    private void ReadClaudeJsonl(
-        string file,
-        DateTimeOffset now,
-        DateTimeOffset dayStart,
-        DateTimeOffset weekStart,
-        ClaudeLogStats stats)
+    private static ClaudeUsageEvent? ClaudeRow(JsonElement root)
     {
-        foreach (var line in ReadJsonlLines(file))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(line);
-                var root = document.RootElement;
+        var message = JsonValue.Property(root, "message");
+        var usage = JsonValue.Property(message, "usage");
+        if (usage.ValueKind != JsonValueKind.Object ||
+            ParseDate(GetString(root, "timestamp")) is not { } timestamp) return null;
 
-                if (root.ValueKind != JsonValueKind.Object ||
-                    !root.TryGetProperty("message", out var message) ||
-                    message.ValueKind != JsonValueKind.Object ||
-                    !message.TryGetProperty("usage", out var usage) ||
-                    usage.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                if (ParseDate(GetString(root, "timestamp")) is not { } timestamp) continue;
-                if (timestamp - now > LocalClockSkewTolerance) continue;
-                var eventDate = timestamp;
-                var tokenUsage = ClaudeTokenUsage.FromJson(usage);
-                var tokens = tokenUsage.Total;
-                if (!tokenUsage.IsValid || tokens <= 0 || !double.IsFinite(tokens))
-                {
-                    continue;
-                }
-
-                var messageId = GetString(message, "id");
-                var requestId = GetString(root, "requestId");
-                if (messageId != null && requestId != null &&
-                    !stats.SeenRequestKeys.Add($"{requestId}:{messageId}"))
-                {
-                    continue;
-                }
-
-                var model = GetString(message, "model");
-                var sessionId = GetString(root, "sessionId");
-                stats.UsageEntries += 1;
-                stats.LastUpdated = stats.LastUpdated is { } previous && previous > eventDate
-                    ? previous
-                    : eventDate;
-
-                stats.Events.Add(new ClaudeUsageEvent(timestamp, tokens, tokenUsage.Weighted));
-
-                if (eventDate >= weekStart)
-                {
-                    stats.WeekTokens += tokens;
-                    if (sessionId != null)
-                    {
-                        stats.WeekSessions.Add(sessionId);
-                    }
-                }
-
-                if (eventDate >= dayStart)
-                {
-                    stats.TodayTokens += tokens;
-                    stats.TodayEstimatedCost += ClaudePricing.EstimateUsd(model, tokenUsage);
-                    if (sessionId != null)
-                    {
-                        stats.TodaySessions.Add(sessionId);
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // Skip malformed lines; log files can be mid-write.
-            }
-        }
+        var tokens = ClaudeTokenUsage.FromJson(usage);
+        if (!tokens.IsValid || tokens.Total <= 0 || !double.IsFinite(tokens.Total)) return null;
+        var messageId = GetString(message, "id");
+        var requestId = GetString(root, "requestId");
+        var requestKey = messageId != null && requestId != null ? $"{requestId}:{messageId}" : null;
+        return new ClaudeUsageEvent(timestamp, tokens.Total, tokens.Weighted,
+            ClaudePricing.EstimateUsd(GetString(message, "model"), tokens), requestKey, GetString(root, "sessionId"));
     }
 
     // MARK: - Shared helpers
 
-    // File.ReadLines opens lazily: failures may occur while enumerating, not
-    // only when requesting the enumerable. An unreadable/rotated file supplies
-    // no quota rather than failing the whole refresh or inventing a value.
-    private static IEnumerable<string> ReadJsonlLines(string file)
-    {
-        StreamReader reader;
-        try { reader = File.OpenText(file); }
-        catch (IOException) { yield break; }
-        catch (UnauthorizedAccessException) { yield break; }
-        using (reader)
-        {
-            while (true)
-            {
-                string? line;
-                try { line = reader.ReadLine(); }
-                catch (IOException) { yield break; }
-                catch (UnauthorizedAccessException) { yield break; }
-                if (line == null) yield break;
-                if (line.Length <= 1_048_576) yield return line;
-            }
-        }
-    }
-
-    private static IEnumerable<string> JsonlFiles(string directory)
+    private static IEnumerable<FileInfo> JsonlFiles(string directory)
     {
         try
         {
-            return Directory.EnumerateFiles(directory, "*.jsonl", new EnumerationOptions
+            // FileInfo from directory enumeration already has size and timestamps.
+            return new DirectoryInfo(directory).EnumerateFiles("*.jsonl", new EnumerationOptions
             {
                 RecurseSubdirectories = true,
                 IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+                AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint
             }).ToList();
         }
-        catch
-        {
-            return [];
-        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
     }
 
     public static DateTimeOffset RoundedDownToHour(DateTimeOffset date)
@@ -602,18 +515,6 @@ public sealed class LocalLogUsageService : ILocalLogUsageService
             out var date)
             ? date
             : null;
-    }
-
-    private static DateTimeOffset FileModificationDate(string file)
-    {
-        try
-        {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(file), TimeSpan.Zero);
-        }
-        catch
-        {
-            return DateTimeOffset.MinValue;
-        }
     }
 
     internal static string? GetString(JsonElement element, string property) =>
@@ -657,12 +558,9 @@ internal sealed record CodexRateLimit(double UsedPercent, int? WindowMinutes, Da
 
 internal sealed class ClaudeLogStats
 {
-    public int UsageEntries;
-    public double TodayTokens;
     public double WeekTokens;
     public double TodayEstimatedCost;
     public HashSet<string> TodaySessions { get; } = [];
-    public HashSet<string> WeekSessions { get; } = [];
     public DateTimeOffset? LastUpdated;
     public List<ClaudeUsageEvent> Events { get; } = [];
     public HashSet<string> SeenRequestKeys { get; } = [];
@@ -678,7 +576,8 @@ internal static class ClaudePlanCaps
 
 public sealed record ClaudePlanResolution(double Cap, string Label, string Key);
 
-internal sealed record ClaudeUsageEvent(DateTimeOffset Timestamp, double Tokens, double Weighted);
+internal sealed record ClaudeUsageEvent(DateTimeOffset Timestamp, double Tokens, double Weighted,
+    double EstimatedCost, string? RequestKey, string? SessionId);
 
 internal sealed class ClaudeBlock
 {

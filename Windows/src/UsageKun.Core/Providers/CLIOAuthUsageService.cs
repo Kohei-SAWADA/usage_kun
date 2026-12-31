@@ -194,7 +194,8 @@ public sealed class CLIOAuthUsageService : IOfficialUsageService
 
     internal static OfficialUsageReading? ParseCodexWindows(JsonElement container, DateTimeOffset now)
     {
-        var primary = CodexWindow(JsonValue.First(container, "primary", "primary_window", "five_hour"), now);
+        var primaryValue = JsonValue.First(container, "primary", "primary_window", "five_hour");
+        var primary = CodexWindow(primaryValue, now);
         var secondaryValue = JsonValue.First(container, "secondary", "secondary_window", "weekly");
         var secondary = CodexWindow(secondaryValue, now);
         var unknownSecondary = secondaryValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) && secondary == null;
@@ -202,7 +203,14 @@ public sealed class CLIOAuthUsageService : IOfficialUsageService
         // distinct quota windows. Do not silently discard the stricter one.
         if (primary?.WindowMinutes is { } duration && secondary?.WindowMinutes == duration)
             return null;
-        if (primary == null) { primary = secondary; secondary = null; }
+        if (primary == null)
+        {
+            // After promotion the malformed first slot is the unresolved other
+            // window. An absent or explicit null slot means a sole quota instead.
+            unknownSecondary |= primaryValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
+            primary = secondary;
+            secondary = null;
+        }
         if (primary?.WindowMinutes is { } first && secondary?.WindowMinutes is { } second && first > second)
             (primary, secondary) = (secondary, primary);
         return primary == null ? null : new(primary, secondary, null, unknownSecondary);
