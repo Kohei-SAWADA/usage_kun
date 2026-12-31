@@ -29,12 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let configStore = AppConfigStore()
-        usageStore = UsageStore(
-            service: CompositeUsageService(
-                configStore: configStore
-            ),
-            configStore: configStore
-        )
+        let service = CompositeUsageService(configStore: configStore)
+        let store = UsageStore(service: service, configStore: configStore)
+        service.onLateKeychainAnswer = { [weak store] in store?.refresh() }
+        usageStore = store
         super.init()
     }
 
@@ -193,7 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.usageStore.refresh()
+                // Opening the popover activates the app right after starting a
+                // refresh. Queuing a second one here would repeat all the work.
+                guard let store = self?.usageStore, !store.isRefreshing else { return }
+                store.refresh()
             }
             .store(in: &cancellables)
 
@@ -313,9 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     title.append(NSAttributedString(string: " "))
                 }
 
-                let percentText = entry.percentLeft.map { "\(Int($0.rounded()))" } ?? "--"
                 title.append(NSAttributedString(
-                    string: "\(entry.mark)\(percentText)",
+                    string: entry.text,
                     attributes: [
                         .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
                         .foregroundColor: entry.status.menuBarColor
@@ -333,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             button.imagePosition = .imageLeading
             button.attributedTitle = NSAttributedString(
-                string: " usage",
+                string: entries.contains(where: \.isLocal) ? " ~usage" : " usage",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
                     .foregroundColor: NSColor.labelColor

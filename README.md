@@ -9,9 +9,11 @@
 
 Keep remaining quota and reset times in view from your macOS menu bar or Windows x64 tray. Optional Gemini readings come from Antigravity.
 
-**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
+**[Download for macOS (Apple Silicon)](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip)** · **[Download for Windows x64](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip)** · [Setup guide](#quick-start) · [GIF demo](#demo)
 
 macOS 14+; Windows 10/11 on Intel/AMD x64. Windows ARM is unsupported. The macOS app is ad-hoc signed and not notarized; the Windows app is unsigned.
+
+**[New in v0.4.11](docs/release-notes-v0.4.11.md)** · If Claude sync fails, the meter can use the last valid reading and mark the estimate with `~`. [How to read the estimate](#when-claude-sync-fails)
 
 ## Demo
 
@@ -51,14 +53,14 @@ This project is not affiliated with, endorsed by, or sponsored by OpenAI, Anthro
 
 | Platform | App ZIP | SHA-256 |
 | --- | --- | --- |
-| Windows 10/11 x64 (Intel / AMD) | [UsageKun-Windows-x64.zip · v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) |
-| macOS 14+ (Apple Silicon) | [UsageKun-macOS.zip · v0.4.9](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip.sha256) |
+| Windows 10/11 x64 (Intel / AMD) | [UsageKun-Windows-x64.zip · v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip.sha256) |
+| macOS 14+ (Apple Silicon) | [UsageKun-macOS.zip · v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip) | [Checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) |
 
-**Windows v0.4.10 includes the .NET 10 desktop runtime.** Extract the ZIP and run `UsageKun.exe`. No installer, SDK or separate .NET download is required. GitHub’s **Code > Download ZIP** and **Source code** archives are for developers.
+**Windows v0.4.11 includes the .NET 10 desktop runtime.** Extract the ZIP and run `UsageKun.exe`. No installer, SDK or separate .NET download is required. GitHub’s **Code > Download ZIP** and **Source code** archives are for developers.
 
 [Install on Windows](#install-on-windows) · [Update Windows](#if-you-used-the-release-zip-windows) · [Install on macOS](#install-from-the-release-zip) · [Enable Gemini](#enable-gemini-antigravity)
 
-[Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.10) · [Release notes](docs/release-notes-v0.4.10.md) · [Windows guide](docs/windows.md) · [Source ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-source-v0.4.10.zip) · [Build record](docs/windows-build-v0.4.10.json)
+[macOS & Windows v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11) · [Release notes](docs/release-notes-v0.4.11.md) · [Windows guide](docs/windows.md) · [Windows source ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-source-v0.4.11.zip) · [Windows build record](docs/windows-build-v0.4.11.json)
 
 ## Screenshots
 
@@ -126,7 +128,7 @@ usage-kun is designed to stay visible without becoming a dashboard. Click the me
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
+1. Download `UsageKun-macOS.zip` and its [checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) from the [v0.4.11 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11). In that folder, run `shasum -a 256 -c UsageKun-macOS.zip.sha256` and check for `OK`.
 2. Unzip it and move `UsageKun.app` to `/Applications` (or anywhere you like).
 3. Open `UsageKun.app`.
 4. To use official quotas, sign in to Claude Code or Codex on this Mac, then enable **Claude official usage** or **Codex official usage** under **Settings > Official usage**. For Gemini, see [Enable Gemini (Antigravity)](#enable-gemini-antigravity).
@@ -177,8 +179,8 @@ If `usage` does not appear in the menu bar at the top of the screen after openin
 ### Install On Windows
 
 1. Open Windows **Settings > System > About** and check **System type**. An Intel / AMD PC with an x64-based processor is required. Windows ARM is unsupported, including Windows running on an Apple Silicon Mac.
-2. Download [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip).
-3. To verify the download, run `Get-FileHash .\UsageKun-Windows-x64.zip -Algorithm SHA256` in PowerShell in the download folder. Compare the hash with the [checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) before opening the archive.
+2. Download [UsageKun-Windows-x64.zip](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip).
+3. To verify the download, run `Get-FileHash .\UsageKun-Windows-x64.zip -Algorithm SHA256` in PowerShell in the download folder. Compare the hash with the [checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip.sha256) before opening the archive.
 4. Right-click the ZIP and choose **Extract All...**. Keep the files together and double-click `UsageKun.exe` in the extracted folder. Look for the tray icon near the clock or under hidden icons.
 5. For official quotas, sign in to Claude Code or Codex CLI **in Windows** under the same user account. A Windows VM cannot reuse sign-ins from the Mac host.
 6. Right-click the tray icon and open **Settings...**. Choose the services under **Providers** and review **Sync sources**. All four sources are initially checked. Clear any you do not want, then select **Start sync** to authorize the selected reads and requests. **Save** alone keeps a paused sync paused.
@@ -192,7 +194,7 @@ Antigravity is hidden by default. You never need to enter a token in usage-kun.
 
 **macOS** — Sign in to the standalone Antigravity IDE and keep it open. Enable **Settings > Providers > Antigravity** in usage-kun. The change saves automatically.
 
-**Windows** — Sign in to the official Antigravity CLI under the same Windows user. v0.4.10 accepts only the verified Windows x64 `agy.exe` 1.6.7 at `%LOCALAPPDATA%\agy\bin\agy.exe`. usage-kun checks the executable’s SHA-512 hash before running it. The CLI is a separate, optional download. You can leave the IDE closed.
+**Windows** — Sign in to the official Antigravity CLI under the same Windows user. v0.4.11 accepts only the verified Windows x64 `agy.exe` 1.6.7 at `%LOCALAPPDATA%\agy\bin\agy.exe`. usage-kun checks the executable’s SHA-512 hash before running it. The CLI is a separate, optional download. You can leave the IDE closed.
 
 1. Select **Providers > Show Antigravity** and **Sync sources > Read quota from the official Antigravity CLI**.
 2. Review the other selected sources. Click **Start sync** if paused or **Save** if sync is already approved.
@@ -213,10 +215,10 @@ A `?` in the Mac menu bar can also indicate another enabled provider has no read
 
 ### Run From Source
 
-To build the published macOS version, use the [v0.4.9 source tree](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.9). From its root, run
+To build the published macOS version, use the [v0.4.11 source tree](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.11). From its root, run
 
 ```sh
-swift run
+swift run UsageKun
 ```
 
 Build the app bundle:
@@ -273,7 +275,7 @@ open UsageKun.app
 
 On macOS:
 
-1. Download `UsageKun-macOS.zip` from the [macOS v0.4.9 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9).
+1. Download `UsageKun-macOS.zip` and its [checksum](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) from the [v0.4.11 release](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11). In that folder, run `shasum -a 256 -c UsageKun-macOS.zip.sha256` and check for `OK`.
 2. Quit the old usage-kun app from the menu bar.
 3. Unzip `UsageKun-macOS.zip`.
 4. Replace your old `UsageKun.app` with the new one at the same location, such as `/Applications/UsageKun.app`.
@@ -285,7 +287,7 @@ On first launch of the new version, macOS may show the "could not verify" warnin
 
 ### If You Used The Release ZIP (Windows)
 
-1. Download [Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) and verify it as described in [Install on Windows](#install-on-windows).
+1. Download [Windows v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip) and verify it as described in [Install on Windows](#install-on-windows).
 2. Review **Providers** and **Sync sources** in the old app before upgrading. Existing approvals can resume on launch, including calls to the official Antigravity CLI if both Antigravity options are enabled. Disable unwanted sources and save.
 3. Quit the old app from its tray menu. Keep a backup of its folder. Extract the full new ZIP into a clean folder at the original path to preserve shortcuts and startup paths. Leave `%APPDATA%\usage_kun` in place.
 4. Start `UsageKun.exe` and choose **Refresh now**. For a trial with fictional data, run `.\UsageKun.exe --preview` in PowerShell from the extracted folder.
@@ -295,8 +297,8 @@ If you move the app, update shortcuts. Disable startup at the old location befor
 ## Data Sources
 
 1. **Local logs** provide Claude Code and Codex estimates on macOS. Windows can read fresh recorded Codex quota and local Claude token totals. Claude token counts alone cannot establish remaining quota.
-2. **Official usage sync** uses existing Claude Code and Codex CLI sign-ins on the same OS. On Windows, a failed official request leaves quota unknown. To use local records, enable **Local CLI logs** and turn off the provider’s **Claude usage sync** or **Codex usage sync**.
-3. **Claude calibration** on macOS can use a successful official sync to improve the local five-hour estimate.
+2. **Official usage sync** uses existing Claude Code and Codex CLI sign-ins on the same OS. To use local records on Windows, enable **Local CLI logs** and turn off the provider’s **Claude usage sync** or **Codex usage sync**.
+3. **Claude calibration** on macOS adjusts estimated capacity only when official and local readings cover the same five-hour window.
 4. **Antigravity** reads the local IDE service on macOS and runs the verified official CLI on Windows. [Setup and troubleshooting](#enable-gemini-antigravity).
 
 See [docs/providers.md](docs/providers.md) for details.
@@ -306,6 +308,23 @@ See [docs/providers.md](docs/providers.md) for details.
   <img src="assets/screenshots/macos-v0.4.9/local-estimates.png" alt="Sample desktop meter with Codex local log and Claude local estimate labels" width="312">
   <br>
   <em>macOS · Local log settings and the <code>~</code> marker on sample local readings.</em>
+</p>
+
+### When Claude sync fails
+
+A reading such as `~62%` is an estimate. The next successful sync replaces it with a fresh official reading.
+
+- **macOS** starts with the last official reading. With local logs enabled, it subtracts subsequent Claude Code usage on this Mac from the five-hour balance. The weekly balance stays at its previous value. Activity on the web or another device is missing. After 30 minutes, the app uses that reading only if both official and local data still show an active window. Restart the app after switching accounts.
+- **Windows** shows the last official reading for up to 30 minutes from the time it was taken, provided the same sign-in is still readable. It does not subtract subsequent usage. Hover over the card to see the reason and reading time.
+- Both platforms stop using the old reading when either reported window resets. macOS may still have a local estimate. If no usable reading remains, the meter shows `--%`.
+
+For `HTTP 429`, wait for the next scheduled refresh. If the sign-in expired, open Claude Code on the same OS and sign in again if needed. If you denied Keychain access on Mac, turn **Claude official usage** off and back on.
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.11/claude-popover.png" alt="Claude estimate and sync error in the macOS popover" width="360">
+  <img src="assets/screenshots/macos-v0.4.11/claude-meter.png" alt="Pinned meter with a marked estimate and reset countdowns" width="312">
+  <br>
+  <em>macOS v0.4.11 · Sample readings and a simulated rate limit.</em>
 </p>
 
 ## Privacy Model
@@ -327,8 +346,9 @@ See [PRIVACY.md](PRIVACY.md) for the full privacy note.
 ```text
 Sources/UsageKun/
   main.swift
+  LoginService.swift
+  LoginStartupPolicy.swift
   Services/
-    LaunchAtLoginService.swift
     UsageNotifier.swift
   Views/
 
@@ -362,6 +382,7 @@ Windows/
     UsageKun.UI.Check/
 
 assets/screenshots/
+  macos-v0.4.11/
   macos-v0.4.9/
   pinned-desktop-meter.png
   menu-bar-popover.png
@@ -405,6 +426,12 @@ The emphasis is on:
 - Windows can read recorded Codex quota from `logs_2.sqlite` and session JSONL files. Auxiliary token and thread statistics from `state_5.sqlite` are unsupported. See the [Windows guide](docs/windows.md).
 
 ## Release History
+
+### v0.4.11 — Claude readings on macOS and Windows
+
+- Mark estimates based on an earlier official reading with `~` during temporary sync failures.
+- On macOS, refresh after a delayed Keychain response, update reset countdowns every minute and exclude model-specific events from general Codex limits.
+- [Release notes and upgrade steps](docs/release-notes-v0.4.11.md) · [How to read the estimate](#when-claude-sync-fails)
 
 ### Windows 0.4.10 — bundled .NET 10 runtime
 

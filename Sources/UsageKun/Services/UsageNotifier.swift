@@ -27,8 +27,9 @@ final class UsageNotifier {
     }
 
     private func handle(snapshots: [UsageSnapshot], config: AppConfig) {
+        let baseline = UsageNotificationPlanner.baseline(previous: previousSnapshots, current: snapshots)
         guard config.notificationsEnabled else {
-            previousSnapshots = snapshots
+            previousSnapshots = baseline
             return
         }
 
@@ -37,7 +38,7 @@ final class UsageNotifier {
             current: snapshots,
             alreadyNotified: alreadyNotified
         )
-        previousSnapshots = snapshots
+        previousSnapshots = baseline
         alreadyNotified = plan.notified
 
         for event in plan.events {

@@ -73,7 +73,7 @@ struct UsageDashboardView: View {
                         .font(.system(size: 25, weight: .semibold, design: .rounded))
                         .foregroundStyle(AppTheme.textPrimary)
 
-                    Text("Claude / Codex / Gemini usage meter")
+                    Text("Codex / Claude / \(UsageProvider.antigravity.displayName) usage meter")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(AppTheme.textMuted)
                 }
@@ -108,11 +108,7 @@ struct UsageDashboardView: View {
     }
 
     private var primaryMetricTitle: String {
-        guard let snapshot = primaryMetricSnapshot else {
-            return "Usage left"
-        }
-
-        return "\(shortName(for: snapshot.provider)) 5h"
+        primaryMetricSnapshot?.primaryMetricTitle ?? "Usage left"
     }
 
     private var primaryMetricValue: String {
@@ -140,17 +136,6 @@ struct UsageDashboardView: View {
             selectedTab: router.selectedTab,
             providerCount: AppWindowLayout.enabledProviderCount(in: store.config)
         )
-    }
-
-    private func shortName(for provider: UsageProvider) -> String {
-        switch provider {
-        case .claude:
-            "Claude"
-        case .antigravity:
-            "Gemini"
-        case .codex:
-            "Codex"
-        }
     }
 
     private var shouldShowOnboarding: Bool {
@@ -241,7 +226,7 @@ private struct OnboardingBanner: View {
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .foregroundStyle(AppTheme.textPrimary)
 
-                    Text("\(providerText) sign-ins were found on this Mac. Turn on official sync to show the same numbers as /usage and /status.")
+                    Text("\(providerText) sign-ins were found on this Mac. Turn on official sync to show the same numbers as /status and /usage.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(AppTheme.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +276,7 @@ private struct OnboardingBanner: View {
     private var providerText: String {
         switch (detection.claudeSignInFound, detection.codexSignInFound) {
         case (true, true):
-            "Claude Code and Codex"
+            "Codex and Claude Code"
         case (true, false):
             "Claude Code"
         case (false, true):

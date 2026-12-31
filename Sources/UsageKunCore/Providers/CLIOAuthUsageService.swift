@@ -37,6 +37,16 @@ public struct OfficialUsageReading {
     }
 }
 
+/// How macOS answered when asked for the Claude Code sign-in.
+package enum KeychainAnswer: Sendable {
+    case item(Data)
+    case missing
+    /// The user refused. That is final until they ask for official usage again.
+    case denied
+    /// macOS could not ask, for example while the Keychain is locked.
+    case unavailable
+}
+
 /// Fetches the official usage numbers that the Claude Code and Codex CLIs show in
 /// `/usage` and `/status`, by reusing the sign-in tokens those CLIs already keep on
 /// this machine. Read-only: tokens are never refreshed, copied elsewhere, or logged,
@@ -45,17 +55,37 @@ public struct OfficialUsageReading {
 public final class CLIOAuthUsageService {
     private let home: URL
     private let session: URLSession
+    private let readKeychain: @Sendable (String) -> KeychainAnswer
+    private let keychainWait: Duration
+    private var keychainRead: Task<KeychainAnswer, Never>?
+    private var isKeychainDenied = false
+    private var isAwaitingLateAnswer = false
+    var onLateKeychainAnswer: (@MainActor () -> Void)?
 
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared) {
         self.home = home
         self.session = session
+        readKeychain = { Self.readGenericPassword(service: $0) }
+        keychainWait = .seconds(3)
+    }
+
+    package init(
+        home: URL,
+        session: URLSession,
+        keychainWait: Duration,
+        readKeychain: @escaping @Sendable (String) -> KeychainAnswer
+    ) {
+        self.home = home
+        self.session = session
+        self.readKeychain = readKeychain
+        self.keychainWait = keychainWait
     }
 
     // MARK: - Claude (api.anthropic.com/api/oauth/usage)
 
     public func claudeSnapshot(now: Date) async -> Result<UsageSnapshot, OfficialSyncFailure> {
         let credentials: ClaudeOAuthCredentials
-        switch claudeCredentials() {
+        switch await claudeCredentials() {
         case .success(let value):
             credentials = value
         case .failure(let failure):
@@ -120,10 +150,67 @@ public final class CLIOAuthUsageService {
         let expiresAt: Date?
     }
 
-    private func claudeCredentials() -> Result<ClaudeOAuthCredentials, OfficialSyncFailure> {
+    /// Turning official usage off and on again is how the user asks for another dialog.
+    func allowKeychainDialogAgain() {
+        isKeychainDenied = false
+    }
+
+    /// The Keychain call does not return until the user answers macOS's permission dialog.
+    /// Waiting for that would leave every provider at "?", so this gives up early. A later
+    /// refresh picks up the same call instead of opening a second dialog.
+    private func claudeCredentials() async -> Result<ClaudeOAuthCredentials, OfficialSyncFailure> {
+        let denied = OfficialSyncFailure(
+            reason: "Keychain access was denied. To be asked again, turn Claude official usage off and on."
+        )
+        guard !isKeychainDenied else { return .failure(denied) }
+
+        let read = keychainRead ?? Task { [readKeychain] in
+            await runBlocking { readKeychain("Claude Code-credentials") }
+        }
+        keychainRead = read
+        guard let answer = await value(of: read, within: keychainWait) else {
+            reportLateAnswer(to: read)
+            return .failure(OfficialSyncFailure(
+                reason: "macOS is asking for Keychain access. Answer its dialog, then refresh."
+            ))
+        }
+        keychainRead = nil
+
+        switch answer {
+        case .item(let data):
+            return claudeCredentials(keychainItem: data)
+        case .missing:
+            return claudeCredentials(keychainItem: nil)
+        case .denied:
+            // Never look for the same sign-in elsewhere after a refusal.
+            isKeychainDenied = true
+            return .failure(denied)
+        case .unavailable:
+            return .failure(OfficialSyncFailure(reason: "The Keychain is not available right now. Trying again on the next refresh."))
+        }
+    }
+
+    /// Otherwise the official numbers would stay away until the next timer, even though the
+    /// user has just allowed access.
+    private func reportLateAnswer(to read: Task<KeychainAnswer, Never>) {
+        guard !isAwaitingLateAnswer else { return }
+        isAwaitingLateAnswer = true
+        Task { [weak self] in
+            let answer = await read.value
+            guard let self else { return }
+            isAwaitingLateAnswer = false
+            // An unavailable Keychain is tried again on the next regular refresh, and an
+            // answer that a running refresh already used needs no further one.
+            if case .unavailable = answer { return }
+            guard keychainRead != nil else { return }
+            onLateKeychainAnswer?()
+        }
+    }
+
+    private func claudeCredentials(keychainItem: Data?) -> Result<ClaudeOAuthCredentials, OfficialSyncFailure> {
         var json: [String: Any]?
 
-        if let data = Self.readGenericPassword(service: "Claude Code-credentials") {
+        if let data = keychainItem {
             json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
 
@@ -153,7 +240,7 @@ public final class CLIOAuthUsageService {
         return .success(ClaudeOAuthCredentials(accessToken: accessToken, expiresAt: expiresAt))
     }
 
-    private nonisolated static func readGenericPassword(service: String) -> Data? {
+    private nonisolated static func readGenericPassword(service: String) -> KeychainAnswer {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -163,11 +250,16 @@ public final class CLIOAuthUsageService {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess else {
-            return nil
+        switch status {
+        case errSecSuccess:
+            return (item as? Data).map(KeychainAnswer.item) ?? .missing
+        case errSecItemNotFound:
+            return .missing
+        case errSecUserCanceled, errSecAuthFailed:
+            return .denied
+        default:
+            return .unavailable
         }
-
-        return item as? Data
     }
 
     // MARK: - Codex (chatgpt.com/backend-api/wham/usage)

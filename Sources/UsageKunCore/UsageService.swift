@@ -10,11 +10,20 @@ public struct MenuBarEntry: Equatable {
     public let mark: String
     public let percentLeft: Double?
     public let status: UsageStatus
+    /// True when the value comes from local logs instead of the provider.
+    public let isLocal: Bool
 
-    public init(mark: String, percentLeft: Double?, status: UsageStatus) {
+    public init(mark: String, percentLeft: Double?, status: UsageStatus, isLocal: Bool = false) {
         self.mark = mark
         self.percentLeft = percentLeft
         self.status = status
+        self.isLocal = isLocal
+    }
+
+    /// For example "C66", "C~66" for a local value, or "C--" when unknown.
+    public var text: String {
+        guard let percentLeft else { return "\(mark)--" }
+        return "\(mark)\(isLocal ? "~" : "")\(Int(percentLeft.rounded()))"
     }
 }
 
@@ -56,6 +65,14 @@ public final class CompositeUsageService: UsageService {
     private let localLogService: LocalLogUsageService
     private let cliOAuthService: CLIOAuthUsageService
     private let antigravitySnapshot: @MainActor (Date) async -> UsageSnapshot
+    /// The last official reading per provider, kept in memory to estimate from while sync fails.
+    private var lastOfficial: [UsageProvider: UsageSnapshot] = [:]
+
+    /// Called when the user answers the Keychain dialog after a refresh stopped waiting for it.
+    public var onLateKeychainAnswer: (@MainActor () -> Void)? {
+        get { cliOAuthService.onLateKeychainAnswer }
+        set { cliOAuthService.onLateKeychainAnswer = newValue }
+    }
 
     public init(
         configStore: AppConfigStore,
@@ -74,6 +91,11 @@ public final class CompositeUsageService: UsageService {
     public func snapshots(now: Date) async -> [UsageSnapshot] {
         let config = configStore.load()
         localLogService.claudePlanOverride = config.claudePlanOverride
+        if !config.claudeOfficialUsageEnabled {
+            cliOAuthService.allowKeychainDialogAgain()
+            lastOfficial[.claude] = nil
+        }
+        if !config.codexOfficialUsageEnabled { lastOfficial[.codex] = nil }
         var snapshots: [UsageSnapshot] = []
 
         if config.localLogEnabled || config.claudeOfficialUsageEnabled || config.codexOfficialUsageEnabled {
@@ -95,8 +117,9 @@ public final class CompositeUsageService: UsageService {
                 switch await cliOAuthService.codexSnapshot(now: now) {
                 case .success(let snapshot):
                     codex = snapshot
+                    lastOfficial[.codex] = snapshot
                 case .failure(let failure):
-                    codex = Self.fallbackSnapshot(local: codex, provider: .codex, reason: failure.reason, now: now)
+                    codex = fallbackSnapshot(local: codex, provider: .codex, reason: failure.reason, now: now)
                 }
             }
 
@@ -104,11 +127,16 @@ public final class CompositeUsageService: UsageService {
                 switch await cliOAuthService.claudeSnapshot(now: now) {
                 case .success(let snapshot):
                     claude = snapshot
+                    lastOfficial[.claude] = snapshot
                     if config.localLogEnabled, let leftPercent = snapshot.percent {
-                        localLogService.recordClaudeOfficialSample(usedPercent: 100 - leftPercent, now: now)
+                        localLogService.recordClaudeOfficialSample(
+                            usedPercent: 100 - leftPercent,
+                            resetAt: snapshot.resetAt,
+                            now: now
+                        )
                     }
                 case .failure(let failure):
-                    claude = Self.fallbackSnapshot(local: claude, provider: .claude, reason: failure.reason, now: now)
+                    claude = fallbackSnapshot(local: claude, provider: .claude, reason: failure.reason, now: now)
                 }
             }
 
@@ -137,31 +165,28 @@ public final class CompositeUsageService: UsageService {
         return snapshots
     }
 
-    private static func fallbackSnapshot(
+    private func fallbackSnapshot(
         local: UsageSnapshot?,
         provider: UsageProvider,
         reason: String,
         now: Date
     ) -> UsageSnapshot {
+        // The reason goes first, because the card only shows the beginning of long messages.
+        if var estimate = lastOfficialReading(for: provider, local: local, now: now) {
+            if provider == .claude, local != nil {
+                estimate.reduceLeft(by: localLogService.claudePercentUsed(since: estimate.updatedAt))
+            }
+            let time = estimate.updatedAt.formatted(date: .omitted, time: .shortened)
+            estimate.message = "Official sync unavailable: \(reason) Estimated from the official reading at \(time)."
+            estimate.localLabel = "Estimate"
+            return estimate
+        }
+
         if let local {
-            let baseMessage = local.message.map { "\($0) " } ?? ""
-            return UsageSnapshot(
-                provider: local.provider,
-                status: local.status,
-                used: local.used,
-                limit: local.limit,
-                percent: local.percent,
-                resetAt: local.resetAt,
-                updatedAt: local.updatedAt,
-                message: "\(baseMessage)Official sync unavailable: \(reason)",
-                source: local.source,
-                unit: local.unit,
-                metricTitle: local.metricTitle,
-                secondaryTitle: local.secondaryTitle,
-                secondaryValue: local.secondaryValue,
-                weekly: local.weekly,
-                primaryWindowMinutes: local.primaryWindowMinutes
-            )
+            let details = local.message.map { " \($0)" } ?? ""
+            var snapshot = local.withoutAssumedQuota()
+            snapshot.message = "Official sync unavailable: \(reason)\(details)"
+            return snapshot
         }
 
         return UsageSnapshot(
@@ -178,6 +203,22 @@ public final class CompositeUsageService: UsageService {
             metricTitle: "5 hour left",
             secondaryTitle: "Reset"
         )
+    }
+
+    /// The last official reading, while it still says more than the local logs do. Those miss
+    /// use on claude.ai and other devices, which the reading includes up to its own time.
+    private func lastOfficialReading(for provider: UsageProvider, local: UsageSnapshot?, now: Date) -> UsageSnapshot? {
+        guard let official = lastOfficial[provider],
+              [official.resetAt, official.weekly?.resetAt].compactMap({ $0 }).allSatisfy({ $0 > now }) else {
+            return nil
+        }
+        // Codex logs repeat the provider's own percentages, so the newer of the two is right.
+        if provider == .codex, let local, local.percent != nil, local.updatedAt > official.updatedAt {
+            return nil
+        }
+        // An older reading needs local logs that still cover a running window.
+        let isRecent = now.timeIntervalSince(official.updatedAt) < 30 * 60
+        return isRecent || (official.resetAt != nil && local?.resetAt != nil) ? official : nil
     }
 
     private func disabledSnapshots(now: Date) -> [UsageSnapshot] {
@@ -240,7 +281,7 @@ public final class UsageStore: ObservableObject {
     }
 
     public nonisolated static func menuBarEntries(snapshots: [UsageSnapshot]) -> [MenuBarEntry] {
-        [UsageProvider.claude, .codex, .antigravity].compactMap { provider in
+        UsageProvider.allCases.compactMap { provider in
             guard let snapshot = snapshots.first(where: { $0.provider == provider }) else {
                 return nil
             }
@@ -257,7 +298,8 @@ public final class UsageStore: ObservableObject {
             return MenuBarEntry(
                 mark: provider.mark,
                 percentLeft: effectivePercent,
-                status: snapshot.status
+                status: snapshot.status,
+                isLocal: snapshot.localLabel != nil
             )
         }
     }

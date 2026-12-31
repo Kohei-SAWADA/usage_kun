@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 
-public enum UsageProvider: String, CaseIterable, Identifiable {
-    case claude
+/// Declared in the order the app lists them.
+public enum UsageProvider: String, CaseIterable, Identifiable, Sendable {
     case codex
+    case claude
     case antigravity
 
     public var id: String { rawValue }
@@ -11,7 +12,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .antigravity:
-            "Gemini (Antigravity)"
+            "Antigravity"
         case .claude:
             "Claude Code"
         case .codex:
@@ -22,7 +23,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     public var mark: String {
         switch self {
         case .antigravity:
-            "G"
+            "A"
         case .claude:
             "C"
         case .codex:
@@ -42,7 +43,7 @@ public enum UsageProvider: String, CaseIterable, Identifiable {
     }
 }
 
-public enum UsageStatus: String, Comparable {
+public enum UsageStatus: String, Comparable, Sendable {
     case ok
     case warning
     case critical
@@ -99,7 +100,7 @@ public enum UsageStatus: String, Comparable {
     }
 }
 
-public struct UsageWindow: Equatable {
+public struct UsageWindow: Equatable, Sendable {
     public let percentLeft: Double?
     public let resetAt: Date?
     public let detail: String?
@@ -127,22 +128,24 @@ public enum UsageStatusRules {
     }
 }
 
-public struct UsageSnapshot: Identifiable, Equatable {
+public struct UsageSnapshot: Identifiable, Equatable, Sendable {
     public let provider: UsageProvider
-    public let status: UsageStatus
-    public let used: Double?
+    public internal(set) var status: UsageStatus
+    public internal(set) var used: Double?
     public let limit: Double?
-    public let percent: Double?
+    public internal(set) var percent: Double?
     public let resetAt: Date?
     public let updatedAt: Date
-    public let message: String?
+    public internal(set) var message: String?
     public let source: String
     public let unit: String?
     public let metricTitle: String
     public let secondaryTitle: String
     public let secondaryValue: String?
-    public let weekly: UsageWindow?
+    public internal(set) var weekly: UsageWindow?
     public let primaryWindowMinutes: Int?
+    /// Set when the numbers are not current official ones, so they are not mistaken for them.
+    public internal(set) var localLabel: String?
 
     public var id: UsageProvider { provider }
 
@@ -161,7 +164,8 @@ public struct UsageSnapshot: Identifiable, Equatable {
         secondaryTitle: String = "Reset",
         secondaryValue: String? = nil,
         weekly: UsageWindow? = nil,
-        primaryWindowMinutes: Int? = nil
+        primaryWindowMinutes: Int? = nil,
+        localLabel: String? = nil
     ) {
         self.provider = provider
         self.status = status
@@ -178,6 +182,32 @@ public struct UsageSnapshot: Identifiable, Equatable {
         self.secondaryValue = secondaryValue
         self.weekly = weekly
         self.primaryWindowMinutes = primaryWindowMinutes ?? (provider == .codex ? nil : 300)
+        self.localLabel = localLabel
+    }
+
+    mutating func reduceLeft(by points: Double) {
+        guard let percent else { return }
+        let left = max(0, percent - points)
+        self.percent = left
+        used = left
+        status = UsageStatusRules.status(primaryLeft: left, weeklyLeft: weekly?.percentLeft)
+    }
+
+    /// Local logs read "100% left" when they know of no running window. That is a guess:
+    /// use on claude.ai or another device never reaches them. This leaves such windows unknown.
+    func withoutAssumedQuota() -> UsageSnapshot {
+        var snapshot = self
+        if let weekly, weekly.percentLeft == 100, weekly.resetAt == nil {
+            snapshot.weekly = UsageWindow(percentLeft: nil, resetAt: nil, detail: "Unknown")
+        }
+        if percent == 100, resetAt == nil {
+            let weeklyLeft = snapshot.weekly?.percentLeft
+            snapshot.status = max(.unknown, UsageStatusRules.status(primaryLeft: 100, weeklyLeft: weeklyLeft))
+            snapshot.used = nil
+            snapshot.percent = nil
+            if weeklyLeft == nil { snapshot.localLabel = nil }
+        }
+        return snapshot
     }
 
     public var primaryWindowLabel: String {
@@ -196,6 +226,11 @@ public struct UsageSnapshot: Identifiable, Equatable {
         }
     }
 
+    public var primaryMetricTitle: String {
+        let name = provider == .claude ? "Claude" : provider.displayName
+        return "\(name) \(primaryWindowLabel.lowercased())"
+    }
+
     public var usedDisplay: String {
         guard let used else { return "--" }
 
@@ -208,7 +243,7 @@ public struct UsageSnapshot: Identifiable, Equatable {
 
     public var percentDisplay: String {
         guard let percent else { return "--%" }
-        return "\(Int(percent.rounded()))%"
+        return "\(localLabel == nil ? "" : "~")\(Int(percent.rounded()))%"
     }
 
     private func formatMetric(_ value: Double) -> String {

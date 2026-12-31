@@ -14,7 +14,7 @@ Security fixes generally target the `main` branch. For Windows, use the latest r
 
 - Keep provider credentials separate. Never log or persist credentials, read browser cookies, or use a Claude or Codex token outside its provider's usage endpoint.
 - On Windows, require saved **Start sync** approval and check source selection and provider visibility. Preselected boxes alone cannot authorize access. Existing approvals can carry over during upgrades.
-- On Windows v0.4.10, run only the supported Antigravity CLI at its expected path after verifying its pinned SHA-512 digest. Launch without a shell, limit output and execution time, and suppress raw output. A different CLI build must fail closed. Do not bypass the check by searching `PATH`.
+- On Windows, run only the supported Antigravity CLI at its expected path after verifying its pinned SHA-512 digest. Launch without a shell, limit output and execution time, and suppress raw output. A different CLI build must fail closed. Do not bypass the check by searching `PATH`.
 - On macOS, respect Keychain denial and keep the Antigravity server's temporary CSRF credential in memory. Send it only to the verified local server.
 
 See [Privacy](PRIVACY.md) for the data each source can access and the separate responsibilities of the Antigravity CLI.

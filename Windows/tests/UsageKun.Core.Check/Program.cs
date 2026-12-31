@@ -51,6 +51,7 @@ await CheckQuotaRefreshSafety();
 await CheckFailedOfficialDoesNotBorrowLocalQuota();
 await LocalQuotaChecks.RunAsync();
 await OAuthQuotaChecks.RunAsync();
+await ClaudeEstimateChecks.RunAsync();
 
 if (args.Contains("--claude-estimate"))
 {

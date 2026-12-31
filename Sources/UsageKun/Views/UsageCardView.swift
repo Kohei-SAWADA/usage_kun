@@ -13,7 +13,7 @@ struct UsageCardView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text(snapshot.provider == .antigravity ? "Gemini" : snapshot.provider.displayName)
+                        Text(snapshot.provider.displayName)
                             .font(.system(size: 18, weight: .semibold, design: .rounded))
                             .foregroundStyle(AppTheme.textPrimary)
                             .lineLimit(1)
@@ -29,9 +29,9 @@ struct UsageCardView: View {
                             .fixedSize()
                     }
 
-                    Text(snapshot.source.uppercased())
+                    Text((snapshot.localLabel.map { "\($0) • not official" } ?? snapshot.source).uppercased())
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(AppTheme.textFaint)
+                        .foregroundStyle(snapshot.localLabel == nil ? AppTheme.textFaint : AppTheme.textPrimary)
                         .lineLimit(1)
                 }
 
@@ -166,10 +166,13 @@ private struct LimitMeterRow: View {
                 Spacer(minLength: 8)
 
                 if let resetAt {
-                    Text("RESET \(Self.resetText(resetAt))")
-                        .font(.system(size: isPrimary ? 10 : 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(AppTheme.textMuted)
-                        .monospacedDigit()
+                    // Without its own clock this text would stand still until the percentage changes.
+                    TimelineView(.everyMinute) { _ in
+                        Text("RESET \(Self.resetText(resetAt))")
+                            .font(.system(size: isPrimary ? 10 : 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(AppTheme.textMuted)
+                            .monospacedDigit()
+                    }
                 }
 
                 if let percent {

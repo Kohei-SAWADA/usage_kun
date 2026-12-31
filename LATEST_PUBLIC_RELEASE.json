@@ -1,59 +1,80 @@
 {
   "schemaVersion": 1,
-  "version": "0.4.10",
-  "platform": "Windows Intel/AMD x64",
-  "releaseTag": "v0.4.10",
-  "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.10",
-  "sourceInputsSha256": "1794fad263c11c31c7e87152846bfb2ea56e878afd83e1a949c935664dca6d27",
-  "buildProvenance": "docs/windows-build-v0.4.10.json",
+  "version": "0.4.11",
+  "platform": "macOS Apple Silicon and Windows Intel/AMD x64",
+  "releaseTag": "v0.4.11",
+  "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11",
+  "sourceInputsSha256": "f70f9740704f7e7a6fdab66d4c6eeb403c59b6e04c3e5d74919590aa965529fa",
+  "buildProvenance": "docs/windows-build-v0.4.11.json",
   "assets": [
     {
+      "name": "UsageKun-macOS.zip",
+      "sha256": "4127228658cdfed4ac2f6b97a452f4c4ebb65036a44ea14fae27463387ce28d9",
+      "size": 1764006
+    },
+    {
+      "name": "UsageKun-macOS.zip.sha256",
+      "sha256": "4e2fc606cc645ca08a2f00b1a52505d1e5d64d94073c280b62356282d32d3e50",
+      "size": 85
+    },
+    {
       "name": "UsageKun-Windows-x64.zip",
-      "sha256": "1f81641af6021c3923e77281595fc59aece71460d514497b874deae351e237cf",
-      "size": 72803297
+      "sha256": "3e3275a68ec65a7fb8a81bf7ef0f8dba477fa765a2298e85dbff6285177dc521",
+      "size": 72803786
     },
     {
       "name": "UsageKun-Windows-x64.zip.sha256",
-      "sha256": "bcdd4e75d27801359d00030ff9ecfd7ba80b2568fe635278a18e620ae0e3f978",
+      "sha256": "8ded358f6a127b2a2bbfc7ff4f4ef3a2ca85da282a60d519a6c47101eef64819",
       "size": 91
     },
     {
-      "name": "UsageKun-Windows-source-v0.4.10.zip",
-      "sha256": "63eff2529a7161f957ee7fd45d3f929181b5deff1a153253905506cfdc055973",
-      "size": 194243
+      "name": "UsageKun-Windows-source-v0.4.11.zip",
+      "sha256": "8038b55eda860cf6a1464739c37048f168daf0904cd52a5ac621d3442146a11c",
+      "size": 199570
     },
     {
-      "name": "UsageKun-Windows-source-v0.4.10.zip.sha256",
-      "sha256": "1ccd329873bb218038f110e1968a54e9a689a8c61ca7233a72bbdf54e4b4d502",
+      "name": "UsageKun-Windows-source-v0.4.11.zip.sha256",
+      "sha256": "65a985ec0f3d84472ddbab324c438fd95fe28c319cb1a0d8768063f152b51e8e",
       "size": 102
     },
     {
       "name": "SOURCE_INPUTS.sha256",
-      "sha256": "1794fad263c11c31c7e87152846bfb2ea56e878afd83e1a949c935664dca6d27",
-      "size": 8528
+      "sha256": "f70f9740704f7e7a6fdab66d4c6eeb403c59b6e04c3e5d74919590aa965529fa",
+      "size": 8652
     },
     {
       "name": "SOURCE_INPUTS.json",
-      "sha256": "2afe7c4817e3c44b050bd31a3977af5be9f50859c806720a29e2dbc15681cb8e",
-      "size": 16040
+      "sha256": "57403874fc1516bfe7ffcdd5a5c098312f3d09a590b7a9cf28546c1b53943c2f",
+      "size": 16266
     },
     {
       "name": "BUILD_MANIFEST.json",
-      "sha256": "4676c623510388dc3d29da98326c3a73ebf12bf67538ef94263dda6a292e49db",
-      "size": 2660
+      "sha256": "772075b32f7041a56e7b7d5d988b47a6a34bdf1af18cabd6c0c1093f11e19af8",
+      "size": 2839
     },
     {
       "name": "SHA256SUMS.txt",
-      "sha256": "8bfe2db242f3acdc20e46ec59bbb4519be08cd5dcaa4f1c4e114cd41083b7840",
-      "size": 658
+      "sha256": "4ce89789428a34e883f98352da4b246106851578d3fbb3482fd8be078537b2f0",
+      "size": 835
     }
   ],
   "macOS": {
-    "version": "0.4.9",
-    "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9",
-    "downloadUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip",
-    "sha256": "072e391d6803026d2cae904b5a9e9ff3c93891566e8e59b031a375564a8952c3",
-    "size": 1752153,
-    "unchanged": true
+    "version": "0.4.11",
+    "build": 14,
+    "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11",
+    "downloadUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip",
+    "sha256": "4127228658cdfed4ac2f6b97a452f4c4ebb65036a44ea14fae27463387ce28d9",
+    "size": 1764006,
+    "unchanged": false,
+    "platform": "macOS 14+ Apple Silicon",
+    "signing": "ad hoc, not notarized"
+  },
+  "windows": {
+    "version": "0.4.11",
+    "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11",
+    "downloadUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip",
+    "sha256": "3e3275a68ec65a7fb8a81bf7ef0f8dba477fa765a2298e85dbff6285177dc521",
+    "size": 72803786,
+    "unchanged": false
   }
 }

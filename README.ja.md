@@ -9,9 +9,11 @@
 
 macOS のメニューバーや Windows x64 のトレイで、残量とリセット時刻を確認できます。必要に応じて Antigravity の Gemini 利用枠も表示できます。
 
-**[macOS版をダウンロード（Apple Silicon）](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip)** · **[Windows x64版をダウンロード](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip)** · [導入手順](#すぐ試す) · [GIFデモ](#デモ)
+**[macOS版をダウンロード（Apple Silicon）](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip)** · **[Windows x64版をダウンロード](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip)** · [導入手順](#すぐ試す) · [GIFデモ](#デモ)
 
 macOS 14以降、Windows 10/11のIntel/AMD x64に対応。Windows ARMは非対応です。macOS版はアドホック署名・未公証、Windows版は未署名です。
+
+**[v0.4.11 の変更点](docs/release-notes-v0.4.11.md)**　Claude の公式同期に失敗したとき、直前の公式値が使える場合は `~` 付きで残量の目安を表示します。[推定値の見方](#claude-の更新に失敗したとき)
 
 ## デモ
 
@@ -51,14 +53,14 @@ Gemini の表示対象は Antigravity の利用枠に限ります。Gemini ア�
 
 | 環境 | アプリの ZIP | SHA-256 |
 | --- | --- | --- |
-| Windows 10/11 x64（Intel / AMD） | [UsageKun-Windows-x64.zip · v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) | [チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) |
-| macOS 14 以降（Apple Silicon） | [UsageKun-macOS.zip · v0.4.9](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip) | [チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.9/UsageKun-macOS.zip.sha256) |
+| Windows 10/11 x64（Intel / AMD） | [UsageKun-Windows-x64.zip · v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip) | [チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip.sha256) |
+| macOS 14 以降（Apple Silicon） | [UsageKun-macOS.zip · v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip) | [チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) |
 
-**Windows v0.4.10 は .NET 10 デスクトップランタイムを同梱しています。** ZIP を展開して `UsageKun.exe` を起動するだけで使えます。.NET や SDK の別途インストールは不要です。GitHub の **Code > Download ZIP** と **Source code** は開発用です。
+**Windows v0.4.11 は .NET 10 デスクトップランタイムを同梱しています。** ZIP を展開して `UsageKun.exe` を起動するだけで使えます。.NET や SDK の別途インストールは不要です。GitHub の **Code > Download ZIP** と **Source code** は開発用です。
 
 [Windows 版の導入](#windows-版をインストール) · [Windows 版の更新](#windows-版の場合) · [macOS 版の導入](#release-zip-からインストール) · [Gemini の設定](#geminiantigravityを有効にする)
 
-[Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.10) · [リリースノート](docs/release-notes-v0.4.10.md) · [Windows ガイド](docs/windows.md) · [ソース ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-source-v0.4.10.zip) · [ビルド記録](docs/windows-build-v0.4.10.json)
+[macOS & Windows v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11) · [リリースノート](docs/release-notes-v0.4.11.md) · [Windows ガイド](docs/windows.md) · [Windows ソース ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-source-v0.4.11.zip) · [Windows ビルド記録](docs/windows-build-v0.4.11.json)
 
 ## スクリーンショット
 
@@ -127,7 +129,7 @@ usage-kun は、作業画面の邪魔をせずに常に見えることを意識�
 
 以下は macOS 版の手順です。
 
-1. [macOS v0.4.9 のリリース](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9) から `UsageKun-macOS.zip` を download します。
+1. [macOS v0.4.11 のリリース](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11) から `UsageKun-macOS.zip` と [照合用ファイル](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) を同じフォルダに保存します。そのフォルダで `shasum -a 256 -c UsageKun-macOS.zip.sha256` を実行し、`OK` と表示されることを確認します。
 2. 展開して `UsageKun.app` を `/Applications` など好きな場所に移動します。
 3. `UsageKun.app` を開きます。
 4. 公式残量を使う場合は、この Mac 上の Claude Code / Codex CLI でサインインし、**Settings > Official usage** の **Claude official usage** / **Codex official usage** を有効にします。Gemini は[以下の手順](#geminiantigravityを有効にする)で設定してください。
@@ -178,8 +180,8 @@ download した binary をそもそも信頼したくない場合は、下記の
 ### Windows 版をインストール
 
 1. Windows の **設定 > システム > バージョン情報 > システムの種類** で、Intel / AMD の x64 ベースのプロセッサであることを確認します。Apple Silicon の Mac 上で動く Windows を含め、Windows ARM は対象外です。
-2. [Windows v0.4.10 の ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) をダウンロードします。
-3. ファイルを検証する場合は、ダウンロード先で PowerShell を開き、`Get-FileHash .\UsageKun-Windows-x64.zip -Algorithm SHA256` の結果と[チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip.sha256) を照合します。
+2. [Windows v0.4.11 の ZIP](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip) をダウンロードします。
+3. ファイルを検証する場合は、ダウンロード先で PowerShell を開き、`Get-FileHash .\UsageKun-Windows-x64.zip -Algorithm SHA256` の結果と[チェックサム](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip.sha256) を照合します。
 4. ZIP を右クリックして **すべて展開** を選びます。展開したファイルは同じフォルダに置いたまま、`UsageKun.exe` を起動します。時計の横にアイコンがなければ、隠れているアイコンの一覧を確認してください。
 5. 公式の残量を使う場合は、**Windows 内で**同じユーザーの Claude Code または Codex CLI にサインインします。Mac 側のサインイン情報は Windows の仮想環境には引き継がれません。
 6. トレイアイコンを右クリックして **Settings...** を開き、**Providers** で表示するサービスを選びます。**Sync sources** の 4 項目には初期状態でチェックが入っています。不要な項目を外し、**Start sync** を押すと、選んだ項目の読み取りや通信を承認して同期を開始します。同期の停止中に **Save** だけを押しても同期は始まりません。
@@ -191,7 +193,7 @@ Antigravity は初期状態では非表示です。usage-kun に認証トーク�
 
 **macOS** では、スタンドアロン版の Antigravity IDE にサインインして開いたままにします。usage-kun の **Settings > Providers > Antigravity** をオンにすると自動で保存されます。
 
-**Windows** では、同じユーザーで公式 Antigravity CLI にサインインします。v0.4.10 は `%LOCALAPPDATA%\agy\bin\agy.exe` にある検証済みの Windows x64 版 1.6.7 のみに対応します。実行前にファイルの SHA-512 ハッシュを照合します。CLI はこの機能を使う場合に限り別途必要です。IDE は閉じていても使えます。
+**Windows** では、同じユーザーで公式 Antigravity CLI にサインインします。v0.4.11 は `%LOCALAPPDATA%\agy\bin\agy.exe` にある検証済みの Windows x64 版 1.6.7 のみに対応します。実行前にファイルの SHA-512 ハッシュを照合します。CLI はこの機能を使う場合に限り別途必要です。IDE は閉じていても使えます。
 
 1. **Providers > Show Antigravity** と **Sync sources > Read quota from the official Antigravity CLI** をオンにします。
 2. ほかの同期項目も確認し、同期が停止中なら **Start sync**、すでに承認済みなら **Save** を押します。
@@ -214,10 +216,10 @@ Mac のメニューバーの `?` は、表示中のほかのサービスで残�
 
 以下は macOS 用です。Windows のビルド手順は [Windows ガイド](docs/windows.md#build-and-check)を参照してください。
 
-公開中の macOS 版をビルドする場合は [v0.4.9 のソース](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.9) を使い、ルートフォルダで次のコマンドを実行します。
+公開中の macOS 版をビルドする場合は [v0.4.11 のソース](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.11) を使い、ルートフォルダで次のコマンドを実行します。
 
 ```sh
-swift run
+swift run UsageKun
 ```
 
 `.app` bundle を作成:
@@ -272,7 +274,7 @@ open UsageKun.app
 
 ### Release ZIP で入れた場合
 
-1. [macOS v0.4.9 のリリース](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9) から `UsageKun-macOS.zip` を download します。
+1. [macOS v0.4.11 のリリース](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11) から `UsageKun-macOS.zip` と [照合用ファイル](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip.sha256) を同じフォルダに保存します。そのフォルダで `shasum -a 256 -c UsageKun-macOS.zip.sha256` を実行し、`OK` と表示されることを確認します。
 2. メニューバーから古い usage-kun を終了します。
 3. `UsageKun-macOS.zip` を展開します。
 4. `/Applications/UsageKun.app` など、以前と同じ場所の古い `UsageKun.app` を新しいものに置き換えます。
@@ -284,7 +286,7 @@ open UsageKun.app
 
 ### Windows 版の場合
 
-1. [Windows v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip) をダウンロードし、[導入手順](#windows-版をインストール) に沿って検証します。
+1. [Windows v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip) をダウンロードし、[導入手順](#windows-版をインストール) に沿って検証します。
 2. 旧版の **Providers** と **Sync sources** を確認します。承認済みの同期は更新後の起動時に再開することがあります。Antigravity の表示と同期が両方有効なら、公式 CLI の実行も対象です。不要な項目はオフにして保存してください。
 3. トレイメニューから旧版を終了します。旧版のフォルダをバックアップし、元と同じパスに空のフォルダを用意して新しい ZIP をすべて展開します。ショートカットと自動起動のパスを維持できます。`%APPDATA%\usage_kun` は残してください。
 4. `UsageKun.exe` を起動し、**Refresh now** を選びます。架空のデータで試す場合は、展開先で PowerShell を開き `.\UsageKun.exe --preview` を実行します。
@@ -294,8 +296,8 @@ open UsageKun.app
 ## データソース
 
 1. **ローカルログ** から macOS では Claude Code と Codex の使用量を推定し、Windows では最近記録された Codex の利用枠と Claude のトークン数を読みます。トークン数だけでは Claude の残量は分かりません。
-2. **公式同期** は同じ OS 上の Claude Code と Codex CLI のサインイン情報を使います。Windows では公式同期に失敗すると残量は不明です。ローカルの記録を使うには **Local CLI logs** を有効にし、該当する **Claude usage sync** または **Codex usage sync** をオフにしてください。
-3. **Claude の較正** は macOS のみで、公式同期に成功した値を使ってローカルの 5 時間枠の推定精度を高めます。
+2. **公式同期** は同じ OS 上の Claude Code と Codex CLI のサインイン情報を使います。Windows でローカルの記録を使うには **Local CLI logs** を有効にし、該当する **Claude usage sync** または **Codex usage sync** をオフにしてください。
+3. **Claude の較正** は macOS で、公式値とローカルログが同じ 5 時間枠を示すときに限り、残量の推定に使う上限を調整します。
 4. **Antigravity** は macOS では IDE のローカルサービス、Windows では検証済みの公式 CLI から取得します。[設定と再取得の方法](#geminiantigravityを有効にする)
 
 詳細は [docs/providers.md](docs/providers.md) を参照してください。
@@ -305,6 +307,23 @@ open UsageKun.app
   <img src="assets/screenshots/macos-v0.4.9/local-estimates.png" alt="Codex の Local log と Claude の Local estimate を表示した固定メーターの例" width="312">
   <br>
   <em>Mac 版のローカルログ設定と固定メーターの例。ローカル由来の値には <code>~</code> が付きます。</em>
+</p>
+
+### Claude の更新に失敗したとき
+
+`~62%` のように `~` が付いた残量は推定値です。公式同期が再び成功すると、新しい公式値に切り替わります。
+
+- **macOS** では、直前の公式値を基に、ローカルログが有効なら、その後この Mac で使った Claude Code の分を 5 時間枠から差し引きます。週間枠や、ブラウザ・別の端末での利用分は更新されません。30 分を過ぎても、公式値とローカルログの両方で利用枠の継続を確認できる場合は推定を続けます。アカウントを切り替えたらアプリを再起動してください。
+- **Windows** では、同じサインイン情報を読み取れる場合に限り、最後の公式値を取得時から最長 30 分間表示します。その後の使用分は反映されません。カードにマウスを合わせると、失敗の理由と取得時刻を確認できます。
+- どちらの OS でも、5 時間枠か週間枠のリセットを確認したら、前の公式値は使いません。Mac ではローカルの推定値に切り替わることがあります。利用できる値がない場合は `--%` と表示します。
+
+`HTTP 429` が出たら次の自動更新を待ってください。認証期限が切れたら同じ OS で Claude Code を開き、必要に応じてサインインし直します。Mac でキーチェーンへのアクセスを拒否した場合は、**Claude official usage** を一度オフにして再度オンにします。
+
+<p align="center">
+  <img src="assets/screenshots/macos-v0.4.11/claude-popover.png" alt="Claude の公式同期が失敗し、残量の目安と理由を表示するポップオーバー" width="360">
+  <img src="assets/screenshots/macos-v0.4.11/claude-meter.png" alt="推定値の印とリセットまでの時間を表示する固定メーター" width="312">
+  <br>
+  <em>macOS v0.4.11 の表示例。数値とエラーはテスト用の架空データです。</em>
 </p>
 
 ## プライバシー方針
@@ -326,8 +345,9 @@ open UsageKun.app
 ```text
 Sources/UsageKun/
   main.swift
+  LoginService.swift
+  LoginStartupPolicy.swift
   Services/
-    LaunchAtLoginService.swift
     UsageNotifier.swift
   Views/
 
@@ -359,6 +379,7 @@ Windows/
   tests/UsageKun.UI.Check/
 
 assets/screenshots/
+  macos-v0.4.11/
   macos-v0.4.9/
   pinned-desktop-meter.png
   menu-bar-popover.png
@@ -402,6 +423,12 @@ AI 使用量 monitor や menu bar utility はすでに複数あります。usage
 - macOS 版は ad-hoc 署名のみで notarization はしていないため、download した copy の初回起動時に一度だけ Gatekeeper の許可が必要です。Windows 版の実行ファイルは未署名です。
 
 ## リリース履歴
+
+### v0.4.11 — macOS と Windows の Claude 残量表示
+
+- 公式同期が一時的に失敗しても、条件を満たす直前の公式値から推定した残量を `~` 付きで表示します。
+- Mac ではキーチェーンの確認に回答するとすぐに再取得し、リセットまでの時間を毎分更新します。Codex の全体枠からモデル別の記録を除外します。
+- [リリースノートと更新手順](docs/release-notes-v0.4.11.md) · [推定値の見方](#claude-の更新に失敗したとき)
 
 ### Windows 0.4.10 — .NET 10 ランタイムを同梱
 

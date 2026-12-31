@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace UsageKun.Core;
@@ -11,7 +13,12 @@ public sealed record OfficialRateWindow(double UsedPercent, DateTimeOffset? Rese
 
 public sealed record OfficialUsageReading(OfficialRateWindow Primary, OfficialRateWindow? Secondary, string? PlanLabel,
     bool HasUnknownSecondary = false);
-public sealed record OfficialUsageResult(UsageSnapshot? Snapshot, string? FailureReason);
+public sealed record OfficialUsageResult(UsageSnapshot? Snapshot, string? FailureReason)
+{
+    /// One-way digest that only tells whether two results used the same CLI sign-in.
+    /// Null when no sign-in could be read.
+    internal string? SignIn { get; init; }
+}
 
 public interface IOfficialUsageService
 {
@@ -43,20 +50,23 @@ public sealed class CLIOAuthUsageService : IOfficialUsageService
 
         var claude = provider == UsageProvider.Claude;
         var name = claude ? "Claude Code" : "Codex";
+        string? signIn = null;
+        OfficialUsageResult Failed(string reason) => new(null, reason) { SignIn = signIn };
         try
         {
             var path = Path.Combine(_home, claude ? ".claude" : ".codex", claude ? ".credentials.json" : "auth.json");
             if (!File.Exists(path) || new FileInfo(path).Length > 1_048_576)
-                return new(null, $"{name} sign-in was not found in this Windows profile. Sign in with the Windows {name} CLI first.");
+                return Failed($"{name} sign-in was not found in this Windows profile. Sign in with the Windows {name} CLI first.");
 
             using var credentials = JsonDocument.Parse(await File.ReadAllTextAsync(path));
             var tokenContainer = JsonValue.Property(credentials.RootElement, claude ? "claudeAiOauth" : "tokens");
             var token = JsonValue.String(tokenContainer, claude ? "accessToken" : "access_token");
             if (string.IsNullOrWhiteSpace(token))
-                return new(null, $"{name} CLI sign-in was not found. Sign in with {name} in Windows first.");
+                return Failed($"{name} CLI sign-in was not found. Sign in with {name} in Windows first.");
+            signIn = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
             if (claude && JsonValue.Number(tokenContainer, "expiresAt") is { } expires && expires > 0 &&
                 expires <= now.ToUnixTimeMilliseconds())
-                return new(null, "Claude Code sign-in token has expired. Open Claude Code in Windows to refresh it.");
+                return Failed("Claude Code sign-in token has expired. Open Claude Code in Windows to refresh it.");
 
             using var request = new HttpRequestMessage(HttpMethod.Get, claude
                 ? "https://api.anthropic.com/api/oauth/usage"
@@ -87,32 +97,33 @@ public sealed class CLIOAuthUsageService : IOfficialUsageService
                     HttpStatusCode.TooManyRequests => $"{name} usage is rate limited (HTTP 429). Wait before refreshing again.",
                     _ => $"{name} usage endpoint returned HTTP {(int)response.StatusCode}. Try again later."
                 };
-                return new(null, reason);
+                return Failed(reason);
             }
 
             var body = await JsonValue.ReadBoundedAsync(response.Content, timeout.Token);
             var reading = claude ? ParseClaudeOAuthUsage(body, now) : ParseCodexWhamUsage(body, now);
             if (reading == null)
-                return new(null, $"{name} returned an unrecognized usage format. Open the CLI usage screen, then refresh.");
+                return Failed($"{name} returned an unrecognized usage format. Open the CLI usage screen, then refresh.");
             return new(MakeSnapshot(provider, reading, now, claude ? "Claude official usage API" : "Codex official usage API",
-                claude ? "Official numbers, same as /usage in Claude Code." : "Official numbers, same as /status in Codex."), null);
+                claude ? "Official numbers, same as /usage in Claude Code." : "Official numbers, same as /status in Codex."), null)
+                { SignIn = signIn };
         }
         catch (IOException)
         {
-            return new(null, $"Could not read the Windows {name} sign-in. Open its CLI and sign in again.");
+            return Failed($"Could not read the Windows {name} sign-in. Open its CLI and sign in again.");
         }
         catch (UnauthorizedAccessException)
         {
-            return new(null, $"Cannot read the Windows {name} sign-in in this user profile.");
+            return Failed($"Cannot read the Windows {name} sign-in in this user profile.");
         }
         catch (JsonException)
         {
-            return new(null, $"{name} sign-in or usage data has an unexpected format. Open its CLI and sign in again.");
+            return Failed($"{name} sign-in or usage data has an unexpected format. Open its CLI and sign in again.");
         }
         catch
         {
             // Never expose HTTP diagnostics, response bodies, headers, or credentials.
-            return new(null, $"Could not reach the {name} usage endpoint. Check the network, then refresh.");
+            return Failed($"Could not reach the {name} usage endpoint. Check the network, then refresh.");
         }
     }
 

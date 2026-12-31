@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace UsageKun.Core;
 
 public interface IUsageService
@@ -57,13 +59,15 @@ public sealed class MockUsageService : IUsageService
 }
 
 /// Selects only enabled providers and enabled sync sources. Failed authenticated reads
-/// leave current quota unknown; historical local activity is not account proof.
+/// leave current quota unknown; historical local activity is not account proof. For Claude,
+/// the last official reading can stand in for a while, marked as an estimate.
 public sealed class CompositeUsageService : IUsageService
 {
     private readonly AppConfigStore _configStore;
     private readonly ILocalLogUsageService _localLogService;
     private readonly IOfficialUsageService _officialService;
     private readonly IAntigravityUsageService _antigravityService;
+    private OfficialUsageResult? _lastClaude; // Last successful official read, in memory only.
 
     public CompositeUsageService(AppConfigStore configStore, ILocalLogUsageService? localLogService = null,
         IOfficialUsageService? officialService = null, IAntigravityUsageService? antigravityService = null)
@@ -77,6 +81,8 @@ public sealed class CompositeUsageService : IUsageService
     public async Task<IReadOnlyList<UsageSnapshot>> SnapshotsAsync(DateTimeOffset now)
     {
         var config = _configStore.Load();
+        if (!config.SyncApproved || !config.ClaudeProviderEnabled || !config.ClaudeOfficialUsageEnabled)
+            _lastClaude = null;
         // Guard every entry path before local logs, credential discovery, or HTTP.
         if (!config.SyncApproved) return ApprovalRequiredSnapshots(config, now);
         _localLogService.ClaudePlanOverride = config.ClaudePlanOverride;
@@ -106,9 +112,17 @@ public sealed class CompositeUsageService : IUsageService
                 var result = await _officialService.SnapshotAsync(provider, now);
                 if (result.Snapshot is { } official && official.Provider == provider)
                 {
+                    if (provider == UsageProvider.Claude) _lastClaude = result;
                     return official;
                 }
                 var reason = result.FailureReason ?? "The usage provider returned an unexpected result.";
+                if (provider == UsageProvider.Claude && LastClaudeReading(result.SignIn, now) is { } last)
+                    return last with
+                    {
+                        LocalLabel = "Estimate",
+                        Message = "Official sync unavailable: " + reason + " Estimated from the official reading at " +
+                            last.UpdatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + "."
+                    };
                 return new UsageSnapshot
                 {
                     Provider = provider, Status = config.LocalLogEnabled ? UsageStatus.Unknown : UsageStatus.Error, UpdatedAt = now,
@@ -126,6 +140,12 @@ public sealed class CompositeUsageService : IUsageService
             };
         }
     }
+
+    /// The reading must come from the sign-in that failed now, and the meter's own freshness and
+    /// reset rules must still accept it. Local logs are not read to update it.
+    private UsageSnapshot? LastClaudeReading(string? signIn, DateTimeOffset now) =>
+        signIn != null && _lastClaude is { Snapshot: { Percent: not null } reading } last && last.SignIn == signIn &&
+        UsageStore.ValidateForDisplay(reading, now) == reading ? reading : null;
 
     internal static IReadOnlyList<UsageSnapshot> ApprovalRequiredSnapshots(AppConfig config, DateTimeOffset now) =>
         UsageProviderInfo.DisplayOrder

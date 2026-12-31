@@ -2,9 +2,9 @@
 
 ## Current Windows release
 
-**[Download Windows x64 v0.4.10](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/UsageKun-Windows-x64.zip)** for Windows 10 or 11 on an Intel or AMD x64 PC. The ZIP contains one executable with .NET 10, WPF and native SQLite included. No installer, administrator rights or separate .NET installation is required. Windows ARM is unsupported.
+**[Download Windows x64 v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-Windows-x64.zip)** for Windows 10 or 11 on an Intel or AMD x64 PC. The ZIP contains one executable with .NET 10, WPF and native SQLite included. No installer, administrator rights or separate .NET installation is required. Windows ARM is unsupported.
 
-[Release notes](release-notes-v0.4.10.md) · [Checksums](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.10/SHA256SUMS.txt) · [Build record](windows-build-v0.4.10.json) · [macOS v0.4.9](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.9)
+[Release notes](release-notes-v0.4.11.md) · [Checksums](https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/SHA256SUMS.txt) · [Build record](windows-build-v0.4.11.json) · [macOS v0.4.11](https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11)
 
 ## Download and install
 
@@ -27,9 +27,15 @@ Updates are manual. Settings are stored separately in `%APPDATA%\usage_kun\confi
 
 Sign in to the desired CLI on the same Windows user account. On a fresh profile, four sync sources are preselected, but source access waits for explicit approval. **Save** stores preferences. **Start sync** saves the choices and approves sync. Only visible providers with enabled sources refresh. A failed save pauses sync for the session. Resolve the error and save again, since a restart can reload the last saved approval.
 
-- **Claude usage sync** and **Codex usage sync** use existing Windows CLI sign-ins. If official sync fails, the percentage stays unknown. Sign in again through that CLI, then refresh.
+- **Claude usage sync** and **Codex usage sync** use existing Windows CLI sign-ins. When Codex sync fails, its percentage stays unknown. Claude can show an [estimate from the previous reading](#when-claude-sync-fails).
 - For local data, enable **Local CLI logs (.codex / .claude)** and turn off official sync for that provider. Claude logs supply token totals and estimated cost. Only official sync supplies Claude subscription quota. Local Codex limits may reflect another account or miss usage on other devices.
 - Antigravity is hidden by default. For Gemini quota, select both **Show Antigravity** and **Read quota from the official Antigravity CLI**.
+
+### When Claude sync fails
+
+A rate limit, connectivity problem or expired sign-in can interrupt an update. The meter marks the previous Claude reading with `~` and **ESTIMATE** for up to 30 minutes from its original timestamp. Hover over the card to check that time and the reason. The estimate omits later activity, so the actual balance may be lower.
+
+The previous reading is unavailable after either reported reset, if the sign-in changes or cannot be read, or if no successful reading exists in this session. In those cases the meter shows `--%`. For HTTP 429, wait for a scheduled refresh. For an expired sign-in, open Claude Code on Windows and sign in if needed. The next successful sync removes the estimate marker.
 
 ### Antigravity on Windows
 
@@ -47,7 +53,7 @@ Report only the diagnostic code and app version. Keep CLI output, account identi
 
 ## Reading the meter
 
-Percentages show **remaining** quota. For example, 5% used means 95% left. Codex labels reflect the reported window duration, including **5H** and **1W**. A tilde marks a local estimate. Codex quota covers Codex usage, separate from ChatGPT chat limits or API billing.
+Percentages show **remaining** quota. For example, 5% used means 95% left. Codex labels reflect the reported window duration, including **5H** and **1W**. A tilde marks a local reading or a Claude estimate. Codex quota covers Codex usage, separate from ChatGPT chat limits or API billing.
 
 Expired readings become unknown until a new value arrives. Local Codex events at least 30 minutes old, more than five minutes in the future or missing a usable timestamp are ignored. The Antigravity tray indicator shows the lower of the five-hour and weekly readings when both are known. An incomplete or stale pair cannot supply a combined value. A reset alone never implies a full refill.
 
@@ -66,4 +72,4 @@ dotnet run --project Windows/tests/UsageKun.UI.Check -c Release --no-build
 pwsh ./Scripts/package_windows.ps1 -Runtime win-x64
 ```
 
-Packaging runs core checks, verifies both bundled frameworks and the single executable, and creates the ZIP and its SHA-256 sidecar. On Windows it also checks that the executable starts and rejects an invalid argument before loading any profile. The [build record](windows-build-v0.4.10.json) distinguishes the verified release file from subsequent builds.
+Packaging runs core checks, verifies both bundled frameworks and the single executable, and creates the ZIP and its SHA-256 sidecar. On Windows it also checks that the executable starts and rejects an invalid argument before loading any profile. The [build record](windows-build-v0.4.11.json) distinguishes the verified release file from subsequent builds.

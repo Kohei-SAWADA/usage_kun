@@ -1,12 +1,15 @@
 # Usage providers
 
-## Windows v0.4.10
+## Windows v0.4.11
 
 Use **Start sync** to approve and save your sources. Only visible providers with enabled sources are queried. Existing approvals and explicit off choices survive an upgrade. See the [Windows guide](windows.md) and [privacy policy](../PRIVACY.md) for setup and data access.
 
 ### Claude and Codex
 
-Official sync uses the existing CLI sign-in on this Windows account. Claude reads `%USERPROFILE%\.claude\.credentials.json` and Codex reads `%USERPROFILE%\.codex\auth.json`. If an official read fails, quota remains unknown. Local records could belong to another account.
+Official sync uses the existing CLI sign-in on this Windows account. Claude reads `%USERPROFILE%\.claude\.credentials.json` and Codex reads `%USERPROFILE%\.codex\auth.json`. Local records are never used to fill a failed official request because they could belong to another account.
+
+- **Claude** can display the last official reading from this session as `~` and **ESTIMATE**. The same access token must still be readable, the reading must be less than 30 minutes old and neither reported window may have reset. A failed request never advances the timestamp. Later activity is missing. Hover over the card to check the reason and the original reading time. The next successful request replaces the estimate.
+- **Codex** shows unknown when official sync fails. Reading local logs requires opting out of official sync for that provider.
 
 To use local data for a provider, turn off its official sync and enable **Local CLI logs (.codex / .claude)**.
 
@@ -28,23 +31,31 @@ Only Gemini quota in Antigravity is shown. A missing window remains unknown even
 
 ### Reading the meter
 
-A `~` marks local estimates. The compact meter uses the lower remaining percentage when both applicable windows are known. A question mark means the combined value is unavailable. Reaching a reset time or the freshness limit makes a reading unknown until fresh data arrives. A reset alone cannot establish a full allowance.
+A `~` marks a local reading or an estimate based on a previous Claude sync. The compact meter uses the lower remaining percentage when both applicable windows are known. A question mark means the combined value is unavailable. Reaching a reset time or the freshness limit makes a reading unknown until fresh data arrives. A reset alone cannot establish a full allowance.
 
-## macOS v0.4.9
+## macOS v0.4.11
 
-The following sections describe the [macOS release](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.9). Official usage sync is opt-in per provider. If a request fails, the app can show a local estimate marked `~`.
+The following sections describe the [macOS release](https://github.com/Kohei-SAWADA/usage_kun/tree/v0.4.11). Official usage sync is opt-in per provider. If a request fails, the app can show a local estimate marked `~`.
 
 ### Official usage
 
-Claude uses the `Claude Code-credentials` Keychain item. If it is missing or cannot be parsed as a JSON object, the app can use `~/.claude/.credentials.json`. After three seconds without a response to a Keychain prompt, other providers continue refreshing. A denial blocks file fallback and additional prompts until you toggle official Claude sync off and on or restart the app. Claude reports `five_hour` and `seven_day` utilization and reset times.
+Claude uses the `Claude Code-credentials` Keychain item. If it is missing or cannot be parsed as a JSON object, the app can use `~/.claude/.credentials.json`. After three seconds without a response to a Keychain prompt, other providers continue refreshing. A late response triggers another refresh immediately. A denial blocks file fallback and additional prompts until you toggle official Claude sync off and on or restart the app. Claude reports `five_hour` and `seven_day` utilization and reset times.
 
 Codex uses `~/.codex/auth.json` to obtain the access token and account ID. The app normalizes primary and secondary rate limits, converts used percentages to remaining percentages and preserves weekly-only windows. See [Privacy](../PRIVACY.md) for provider endpoints.
 
+### When official sync fails
+
+The app keeps the latest official Claude and Codex readings in memory. A reading is eligible until either known reset. Once it is 30 minutes old, both the official and local primary windows must have reset times. The app labels a reused reading `~` and **ESTIMATE • NOT OFFICIAL**. Turning off the corresponding official sync clears it on refresh. Restart after switching accounts.
+
+- Claude subtracts estimated Claude Code usage recorded on this Mac since the official reading from the five-hour balance when local logs are enabled. The weekly balance stays unchanged. New web and other-device activity is missing.
+- For Codex, a newer usable local percentage takes precedence over the older official reading.
+- If the old reading is ineligible, the app can show a local estimate. During this fallback, a window with an assumed 100% balance and no reset becomes unknown. Local-only mode retains its existing behavior.
+
 ### Local usage
 
-Codex prefers `codex.rate_limits` events in `~/.codex/logs_2.sqlite` and falls back to `token_count` events in `~/.codex/sessions/**/*.jsonl`. Thread records in `~/.codex/state_5.sqlite` supply activity statistics.
+Codex prefers `codex.rate_limits` events in `~/.codex/logs_2.sqlite` and falls back to `token_count` events in `~/.codex/sessions/**/*.jsonl`. Model-specific limits such as Spark are excluded from General quota. Thread records in `~/.codex/state_5.sqlite` supply activity statistics.
 
-Claude reads `~/.claude/projects/**/*.jsonl`, deduplicating usage by `requestId` and `message.id`. A gap of at least five hours starts a new block. The estimate counts input, output and cache writes plus one tenth of cache reads. Official readings can calibrate estimated capacity. Approximate fallback capacities are 2 million weighted tokens for Pro, 10 million for Max 5x and 40 million for Max 20x. These are estimates, and weekly percentages require official data.
+Claude reads `~/.claude/projects/**/*.jsonl`, deduplicating usage by `requestId` and `message.id`. A gap of at least five hours starts a new block. The estimate counts input, output and cache writes plus one tenth of cache reads. Official readings can calibrate estimated capacity only when the first local use aligns with the start of the official five-hour window. Approximate fallback capacities are 2 million weighted tokens for Pro, 10 million for Max 5x and 40 million for Max 20x. These are estimates, and weekly percentages require official data.
 
 ## Gemini in Antigravity (macOS)
 
@@ -189,6 +200,6 @@ authentication is needed for this local source. Missing, unreadable, incompatibl
 or malformed live data falls back to the session logs. Auxiliary statistics in
 `state_5.sqlite` remain macOS-only.
 
-In v0.4.2, failed official reads could fall back to a local record. Since v0.4.3, failed official reads leave quota unknown. The current Windows release reads local Codex limits only when official Codex sync is off and local logs are enabled.
+In v0.4.2, failed official reads could fall back to a local record. Since v0.4.3, failed official Codex reads leave quota unknown. The current Windows release reads local Codex limits only when official Codex sync is off and local logs are enabled.
 
 Event timestamps determine freshness, including subsecond live ordering. Unix reset timestamps and ISO 8601 offsets identify absolute instants. Relative reset delays are anchored to the recorded event. Regression checks for v0.4.2 used synthetic data.

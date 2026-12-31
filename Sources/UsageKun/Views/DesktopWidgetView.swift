@@ -66,8 +66,7 @@ struct DesktopWidgetView: View {
     }
 
     private var displaySnapshots: [UsageSnapshot] {
-        let primaryProviders: [UsageProvider] = [.codex, .claude, .antigravity]
-        let primary: [UsageSnapshot] = primaryProviders.compactMap { provider in
+        let primary: [UsageSnapshot] = UsageProvider.allCases.compactMap { provider in
             guard AppWindowLayout.isProviderEnabled(provider, in: store.config) else {
                 return nil
             }
@@ -154,9 +153,9 @@ private struct DesktopWidgetRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
 
-                    Text(snapshot.provider == .antigravity ? "ANTIGRAVITY • \(snapshot.primaryWindowTitle)" : "\(snapshot.primaryWindowTitle) PRIMARY")
+                    Text("\(snapshot.primaryWindowTitle) \(snapshot.localLabel.map { "• \($0)" } ?? "primary")".uppercased())
                         .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .foregroundStyle(AppTheme.textFaint)
+                        .foregroundStyle(snapshot.localLabel == nil ? AppTheme.textFaint : AppTheme.textPrimary)
                         .tracking(0.5)
                 }
 
@@ -208,7 +207,7 @@ private struct DesktopWidgetRow: View {
     private var missingQuotaDetail: String? {
         guard snapshot.percent == nil else { return nil }
         if snapshot.provider == .antigravity {
-            return "Quota unavailable · open usage panel"
+            return "Unknown · Check View Usage"
         }
         return snapshot.usedDisplay
     }
@@ -239,11 +238,14 @@ private struct DesktopLimitLine: View {
                     .monospacedDigit()
                     .frame(width: 36, alignment: .trailing)
 
-                Text(resetAt.map(Self.resetText) ?? "--")
-                    .font(.system(size: isPrimary ? 10 : 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(AppTheme.textMuted)
-                    .monospacedDigit()
-                    .frame(width: 48, alignment: .trailing)
+                // Without its own clock this text would stand still until the percentage changes.
+                TimelineView(.everyMinute) { _ in
+                    Text(resetAt.map(Self.resetText) ?? "--")
+                        .font(.system(size: isPrimary ? 10 : 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(AppTheme.textMuted)
+                        .monospacedDigit()
+                }
+                .frame(width: 48, alignment: .trailing)
             } else if let detail {
                 Text(detail.uppercased())
                     .font(.system(size: 9, weight: .bold, design: .monospaced))

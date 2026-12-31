@@ -6,7 +6,7 @@ This isolated executable uses temporary configuration and in-memory fixtures. Bo
 dotnet run --project Windows/tests/UsageKun.UI.Check
 ```
 
-The checks exercise the actual XAML Click handlers for refresh, settings callbacks, Save and Cancel, plus 1W / 5H / LIMIT labels and three-provider layout on small screens. They do not simulate physical mouse input or validate native tray clicks. Success returns exit code 0; failures return 1 with diagnostics from synthetic test data.
+The checks exercise the actual XAML Click handlers for refresh, settings callbacks, Save and Cancel, plus 1W / 5H / LIMIT labels and three-provider layout on small screens. The Claude checks cover the estimate marker on the card and tray, both quota windows, the accessible name, the tooltip timestamp and recovery on the next successful read. They do not simulate physical mouse input or validate native tray clicks. Success returns exit code 0; failures return 1 with diagnostics from synthetic test data.
 
 ## Settings rendering
 

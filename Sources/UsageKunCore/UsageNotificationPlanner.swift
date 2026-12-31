@@ -31,6 +31,8 @@ public enum UsageNotificationPlanner {
 
             let previousWindows = Dictionary(uniqueKeysWithValues: windows(for: previousSnapshot).map { ($0.id, $0) })
 
+            let localSuffix = snapshot.localLabel.map { " (\($0.lowercased()))" } ?? ""
+
             for window in windows(for: snapshot) {
                 guard let previousWindow = previousWindows[window.id],
                       let currentLeft = window.percentLeft else {
@@ -59,7 +61,7 @@ public enum UsageNotificationPlanner {
                         events.append(Event(
                             providerName: snapshot.provider.displayName,
                             title: "\(snapshot.provider.displayName): \(window.name) low",
-                            body: "\(Int(currentLeft.rounded()))% left\(resetSuffix(window.resetAt))",
+                            body: "\(Int(currentLeft.rounded()))% left\(localSuffix)\(resetSuffix(window.resetAt))",
                             dedupKey: key
                         ))
                         notified.insert(key)
@@ -73,7 +75,7 @@ public enum UsageNotificationPlanner {
                             events.append(Event(
                                 providerName: snapshot.provider.displayName,
                                 title: "\(snapshot.provider.displayName): \(window.name) reset",
-                                body: "\(Int(currentLeft.rounded()))% left.",
+                                body: "\(Int(currentLeft.rounded()))% left\(localSuffix).",
                                 dedupKey: resetKey
                             ))
                             removeThresholdKeys(prefix: keyPrefix, from: &notified)
@@ -85,6 +87,15 @@ public enum UsageNotificationPlanner {
         }
 
         return (events, notified)
+    }
+
+    /// The snapshots to compare the next update with. While official sync fails, Claude and Codex
+    /// can be unknown. Keeping their last known value still reports quota that ran low meanwhile.
+    public static func baseline(previous: [UsageSnapshot], current: [UsageSnapshot]) -> [UsageSnapshot] {
+        current.map { snapshot in
+            guard snapshot.percent == nil, snapshot.provider != .antigravity else { return snapshot }
+            return previous.first { $0.provider == snapshot.provider } ?? snapshot
+        }
     }
 
     private static let thresholds: [Double] = [25, 10]

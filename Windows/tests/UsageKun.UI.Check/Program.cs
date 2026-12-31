@@ -332,6 +332,7 @@ internal static class Program
         await CheckOfficialCliAsync(service, store, widget, rows);
         await CheckTrayOriginsAsync(service, store, rows);
         await CheckLocalAndPartialReadingsAsync(service, store, rows);
+        await CheckClaudeEstimateAsync(service, store, rows);
 
         // A deliberately small viewport exercises scrolling even on a large
         // developer monitor. Every row visibly identifies its synthetic data.
@@ -735,6 +736,28 @@ internal static class Program
                 "tray orders X/C/A, identifies the local limiting window and keeps partial Antigravity unknown");
         }
         service.Current = official;
+    }
+
+    private static async Task CheckClaudeEstimateAsync(FixtureUsageService service, UsageStore store, StackPanel rows)
+    {
+        var official = service.Current;
+        var read = DateTimeOffset.Now.AddMinutes(-5);
+        const string reason = "Official sync unavailable: TEST DATA ONLY. Estimated from an earlier official reading.";
+        service.Current = official.Select(snapshot => snapshot.Provider == UsageProvider.Claude
+            ? snapshot with { LocalLabel = "Estimate", UpdatedAt = read, Message = reason } : snapshot).ToArray();
+        await store.RefreshAsync();
+        var card = rows.Children[1];
+        Check(HasText(card, "5-HOUR · ESTIMATE") && Descendants<TextBlock>(card).Count(text => text.Text == "~41%") == 2
+            && HasText(card, "~33%") && AutomationProperties.GetName(card) == "Claude 5h ~41% · Estimate · Not official",
+            "a Claude estimate marks the header, both windows and the accessible name");
+        Check(((Border)card).ToolTip is string tip && tip.Contains(reason) && tip.Contains($"Updated {read.ToLocalTime():HH:mm:ss}")
+            && !HasText(card, reason), "hovering over a Claude estimate explains it and gives the time of the reading");
+        Check(TrayTooltip(store) == "usage_kun\nX 84% left\nC ~33% left\nA 61% left" && store.MostConstrainedPercent == 33,
+            "the tray keeps the marked Claude value without calling it a local log");
+        service.Current = official;
+        await store.RefreshAsync();
+        Check(HasText(rows.Children[1], "5-HOUR PRIMARY") && !Descendants<TextBlock>(rows.Children[1]).Any(text => text.Text.Contains('~')),
+            "an official Claude reading replaces the estimate");
     }
 
     private static async Task CheckPercentRenderingAsync(FixtureUsageService service, UsageStore store,

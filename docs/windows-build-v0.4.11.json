@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.11",
+  "platform": "Windows Intel/AMD x64",
+  "releaseTag": "v0.4.11",
+  "product": "usage_kun",
+  "buildDate": "2027-01-01",
+  "sourceInputs": {
+    "manifest": "SOURCE_INPUTS.sha256",
+    "jsonManifest": "SOURCE_INPUTS.json",
+    "sha256": "f70f9740704f7e7a6fdab66d4c6eeb403c59b6e04c3e5d74919590aa965529fa",
+    "fileCount": 74,
+    "buildAndCheckInputCount": 70,
+    "allArchivedInputsMatched": true,
+    "gitIndexBytesVerified": true
+  },
+  "distribution": {
+    "name": "UsageKun-Windows-x64.zip",
+    "sha256": "3e3275a68ec65a7fb8a81bf7ef0f8dba477fa765a2298e85dbff6285177dc521",
+    "bytes": 72803786,
+    "selfContained": true,
+    "singleFile": true,
+    "runtime": "win-x64",
+    "unsigned": true
+  },
+  "exactWindowsSource": {
+    "name": "UsageKun-Windows-source-v0.4.11.zip",
+    "sha256": "8038b55eda860cf6a1464739c37048f168daf0904cd52a5ac621d3442146a11c",
+    "bytes": 199570,
+    "originalBuildInputsUnchanged": true,
+    "repackagedForPublication": true
+  },
+  "executable": {
+    "name": "UsageKun.exe",
+    "sha256": "95f0942484df7d44008c7bc1ca43a5351a102e6d589f2090f93e95a917cbc14b",
+    "bytes": 175617591,
+    "fileVersion": "0.4.11.0",
+    "productVersion": "0.4.11",
+    "zipMatchesOriginalVerifiedBuild": true,
+    "executableMatchesPublicationRebuild": true
+  },
+  "toolchain": {
+    "dotnetSdk": "10.0.405",
+    "configuration": "Release",
+    "targetFramework": "net10.0-windows",
+    "netCoreRuntime": "10.0.16",
+    "windowsDesktopRuntime": "10.0.16",
+    "nativeLibrariesIncluded": true,
+    "trimmed": false
+  },
+  "validation": {
+    "releaseBuild": "PASS",
+    "coreCheck": "PASS",
+    "selfContainedX64CoreCheck": "PASS",
+    "wpfIntegration": "PASS (158 isolated checks in a Windows 11 VM under x64 emulation)",
+    "packagedPreview": "PASS (startup, preview meter and invalid argument exit in a Windows 11 VM under x64 emulation)",
+    "liveProviders": "NOT TESTED",
+    "logoutLoginStartup": "NOT TESTED",
+    "nativeX64Hardware": "NOT TESTED"
+  },
+  "macOS": {
+    "version": "0.4.11",
+    "build": 14,
+    "releaseUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/tag/v0.4.11",
+    "downloadUrl": "https://github.com/Kohei-SAWADA/usage_kun/releases/download/v0.4.11/UsageKun-macOS.zip",
+    "sha256": "4127228658cdfed4ac2f6b97a452f4c4ebb65036a44ea14fae27463387ce28d9",
+    "size": 1764006,
+    "unchanged": false,
+    "platform": "macOS 14+ Apple Silicon",
+    "signing": "ad hoc, not notarized"
+  },
+  "provenance": "The distribution ZIP matches the tested Windows build. The public source ZIP preserves the Windows project, solution, SDK selection, source and test inputs in the standard repository layout. It includes updated documentation and the public packaging script. A clean publish with the pinned SDK reproduced the executable SHA-256."
+}
